@@ -1,24 +1,2119 @@
-name: Volna channel catalog diagnostics
+name: Build Volna TV 3.0
+
 on:
+  workflow_dispatch:
   push:
     branches: [volna-3]
+
 permissions:
   contents: read
+
 jobs:
-  catalog:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
+
     steps:
-      - run: |
-          curl -fsSL --max-time 25 https://iptv-org.github.io/iptv/countries/ru.m3u > ru.m3u
-          python3 - <<'PY'
-          import collections,re,urllib.parse
-          lines=open('ru.m3u').read().splitlines()
-          meta=[l for l in lines if l.startswith('#EXTINF')]
-          ids=[re.search('tvg-id="([^"]*)"',l)[1] for l in meta]
-          urls=[l for l in lines if l.startswith('http')]
-          print('STATS',len(meta),len(set(ids)),collections.Counter(urllib.parse.urlsplit(u).path.split('.')[-1] if '.' in urllib.parse.urlsplit(u).path else 'raw' for u in urls).most_common(10))
-          print('TAGS',collections.Counter(l.split(':')[0] for l in lines if l.startswith('#')))
-          print('IDS',','.join(sorted(set(ids)))[:6000])
-          print('SAMPLES',meta[:3])
-          PY
-          curl -fsSL --max-time 40 https://epg.one/ru.xml.gz -o guide.gz && gzip -t guide.gz && du -h guide.gz || true
+
+      - name: Create Android project
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p app/src/main/java/tv/volna
+          mkdir -p app/src/main/res/drawable app/src/main/assets
+          curl -fsSL --retry 2 --max-time 25 https://iptv-org.github.io/iptv/countries/ru.m3u -o app/src/main/assets/start.m3u || true
+          curl -fsSL --retry 2 --max-time 25 https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_russia.m3u8 -o extra.m3u && { echo >> app/src/main/assets/start.m3u; cat extra.m3u >> app/src/main/assets/start.m3u; } || true
+          grep -c '^#EXTINF' app/src/main/assets/start.m3u
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = 'VolnaTV'
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'tv.volna'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'tv.volna.live'
+                  minSdk 23
+                  targetSdk 35
+                  versionCode 30
+                  versionName '3.0'
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+
+              buildTypes {
+                  debug {
+                      minifyEnabled false
+                  }
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.media3:media3-exoplayer:1.5.1'
+              implementation 'androidx.media3:media3-exoplayer-hls:1.5.1'
+              implementation 'androidx.media3:media3-exoplayer-dash:1.5.1'
+              implementation 'androidx.media3:media3-ui:1.5.1'
+              implementation 'com.github.bumptech.glide:glide:4.16.0'
+          }
+          EOF
+
+      - name: Create Android Manifest
+        shell: bash
+        run: |
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+
+              <uses-feature
+                  android:name="android.software.leanback"
+                  android:required="false"/>
+
+              <uses-feature
+                  android:name="android.hardware.touchscreen"
+                  android:required="false"/>
+
+              <uses-feature
+                  android:name="android.hardware.screen.landscape"
+                  android:required="false"/>
+
+              <application
+                  android:label="Волна ТВ 3"
+                  android:icon="@drawable/logo"
+                  android:banner="@drawable/banner"
+                  android:allowBackup="false"
+                  android:hardwareAccelerated="true"
+                  android:usesCleartextTraffic="true"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                          <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+                      </intent-filter>
+
+                  </activity>
+
+              </application>
+
+          </manifest>
+          EOF
+
+      - name: Create application icon
+        shell: bash
+        run: |
+          cat > app/src/main/res/drawable/logo.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+
+              <path
+                  android:fillColor="#101015"
+                  android:pathData="M0,0H108V108H0Z"/>
+
+              <path
+                  android:fillColor="#26252C"
+                  android:pathData="M10,20H98V88H10Z"/>
+
+              <path
+                  android:strokeColor="#FF7728"
+                  android:strokeWidth="5"
+                  android:strokeLineCap="round"
+                  android:strokeLineJoin="round"
+                  android:pathData="M19,54H28L36,37L45,70L53,54H58"/>
+
+              <path
+                  android:fillColor="#FF7728"
+                  android:pathData="M64,36L90,54L64,72Z"/>
+
+              <path
+                  android:strokeColor="#FF7728"
+                  android:strokeWidth="4"
+                  android:strokeLineCap="round"
+                  android:pathData="M37,95H71"/>
+
+          </vector>
+          EOF
+
+          cat > app/src/main/res/drawable/banner.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="320dp"
+              android:height="180dp"
+              android:viewportWidth="320"
+              android:viewportHeight="180">
+
+              <path
+                  android:fillColor="#101015"
+                  android:pathData="M0,0H320V180H0Z"/>
+
+              <path
+                  android:strokeColor="#FF7728"
+                  android:strokeWidth="8"
+                  android:strokeLineCap="round"
+                  android:strokeLineJoin="round"
+                  android:pathData="M36,90H65L80,60L100,120L120,45L140,135L160,90H180"/>
+
+              <path
+                  android:fillColor="#FF7728"
+                  android:pathData="M205,48L275,90L205,132Z"/>
+
+          </vector>
+          EOF
+
+      - name: Create Volna TV source code
+        shell: bash
+        run: |
+          cat > app/src/main/java/tv/volna/MainActivity.java <<'EOF'
+          package tv.volna;
+          
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.os.SystemClock;
+          import android.util.Xml;
+          import android.view.Gravity;
+          import android.view.KeyEvent;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.WindowManager;
+          import android.widget.*;
+          
+          import androidx.media3.common.MediaItem;
+          import androidx.media3.common.MimeTypes;
+          import androidx.media3.common.Player;
+          import androidx.media3.common.PlaybackException;
+          import androidx.media3.datasource.DefaultHttpDataSource;
+          import androidx.media3.datasource.HttpDataSource;
+          import androidx.media3.exoplayer.ExoPlayer;
+          import androidx.media3.exoplayer.DefaultRenderersFactory;
+          import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+          import androidx.media3.ui.PlayerView;
+          
+          import com.bumptech.glide.Glide;
+          
+          import org.xmlpull.v1.XmlPullParser;
+          
+          import java.io.*;
+          import java.net.*;
+          import java.text.SimpleDateFormat;
+          import java.util.*;
+          import java.util.concurrent.*;
+          import java.util.regex.*;
+          import java.util.zip.GZIPInputStream;
+          
+          public class MainActivity extends Activity {
+          
+              static final String DEFAULT =
+                  "https://iptv-org.github.io/iptv/countries/ru.m3u";
+          
+              static final String GUIDE =
+                  "https://epg.one/ru.xml.gz";
+          
+              static final int MINT = 0xff51e6c3;
+              static final int DARK = 0xff0a182a;
+              static final int WHITE = 0xfff3f6fa;
+              static final int MUTED = 0xffa4b8cb;
+          
+              static final String[] GROUPS = {
+                  "Все каналы",
+                  "Федеральные",
+                  "Спортивные",
+                  "Кино и сериалы",
+                  "Познавательные",
+                  "Детские",
+                  "Развлекательные",
+                  "Новостные",
+                  "Музыкальные",
+                  "★ Избранное"
+              };
+          
+              static final String[] TAGS = {
+                  "",
+                  "",
+                  "sports?|спорт|футбол|хоккей|матч|бокс|теннис",
+                  "movies|series|кино|сериал|фильм|cinema",
+                  "education|documentary|science|travel|culture|познават|наук|истори|природ|культур|путешеств",
+                  "kids|animation|детск|мульт|карусель",
+                  "entertainment|comedy|lifestyle|развлек|юмор|тнт|стс",
+                  "news|новост|вести|рбк|известия|россия 24",
+                  "music|музык|муз-тв|шансон"
+              };
+          
+              static final String[] FEDERAL = {
+                  "Первый канал",
+                  "Россия 1",
+                  "Матч ТВ",
+                  "НТВ",
+                  "Пятый канал",
+                  "Россия К",
+                  "Россия 24",
+                  "Карусель",
+                  "ОТР",
+                  "ТВ Центр",
+                  "РЕН ТВ",
+                  "Спас",
+                  "СТС",
+                  "Домашний",
+                  "ТВ 3",
+                  "Пятница",
+                  "Звезда",
+                  "Мир",
+                  "ТНТ",
+                  "Муз ТВ"
+              };
+          
+              static final String[] FEDERAL_IDS = {
+                  "perviykanal|pervyykanal|channelone|1tv|pervykanal",
+                  "rossiya1|russia1",
+                  "matchtv|match",
+                  "ntv",
+                  "5tv|pyatyykanal|channel5",
+                  "rossiyak|rossiyakultura|россиякультура",
+                  "rossiya24|russia24",
+                  "karusel|carousel",
+                  "otr",
+                  "tvcentr|tvcenter|твц",
+                  "rentv",
+                  "spas",
+                  "sts",
+                  "domashniy|domashny",
+                  "tv3",
+                  "pyatnitsa|friday",
+                  "zvezda",
+                  "mir",
+                  "tnt",
+                  "muztv"
+              };
+          
+              static class Show {
+                  long start;
+                  long end;
+                  String title;
+                  String desc = "";
+              }
+          
+              static class Channel {
+                  String name;
+                  String id;
+                  String logo = "";
+                  String alias = "";
+                  int rank = 99;
+          
+                  Map<String,String> agents=new HashMap<>(),refs=new HashMap<>();
+                  List<String> urls = new ArrayList<>();
+                  boolean[] groups = new boolean[10];
+          
+                  volatile List<Show> shows =
+                      Collections.emptyList();
+          
+                  Show now() {
+                      long t = System.currentTimeMillis();
+          
+                      for(Show s : shows) {
+                          if(s.start <= t && t < s.end) {
+                              return s;
+                          }
+                      }
+          
+                      return null;
+                  }
+              }
+          
+              final Handler main =
+                  new Handler(Looper.getMainLooper());
+          
+              final ExecutorService pool =
+                  Executors.newFixedThreadPool(3);
+          
+              SharedPreferences prefs;
+          
+              Set<String> favorites = new HashSet<>();
+          
+              List<Channel> all = new ArrayList<>();
+              List<Channel> visible = new ArrayList<>();
+          
+              Channel current;
+          
+              int category = 0;
+              int cursor = 0;
+              int attempt = 0;
+              int token = 0;
+          
+              volatile int revision = 0;
+          
+              boolean active = false;
+              boolean held = false;
+              boolean closeOnFrame = false;
+              boolean hasFrame = false;
+              boolean loading = false;
+          
+              String guideState = "Загрузка телепрограммы…";
+              String notice = "";
+          
+              ExoPlayer player;
+              PlayerView video;
+          
+              FrameLayout root;
+              LinearLayout menu;
+              ListView listView;
+              BaseAdapter adapter;
+          
+              TextView title;
+              TextView status;
+              TextView footer;
+          
+              int dp(int value) {
+                  return Math.round(value *
+                      getResources().getDisplayMetrics().density);
+              }
+          
+              static String normalize(String value) {
+                  if(value == null) return "";
+          
+                  return value.toLowerCase(Locale.ROOT)
+                      .replace('ё','е')
+                      .replaceAll("(?i)\\s*(fullhd|hd|sd)$","")
+                      .replaceAll("[^а-яa-z0-9+]","");
+              }
+          
+              TextView label(String value,int size,int color) {
+                  TextView v = new TextView(this);
+          
+                  v.setText(value);
+                  v.setTextSize(size);
+                  v.setTextColor(color);
+                  v.setGravity(Gravity.CENTER);
+                  v.setPadding(dp(6),0,dp(6),0);
+          
+                  return v;
+              }
+          
+              void add(LinearLayout parent,
+                       View child,
+                       int width,
+                       int height,
+                       float weight) {
+          
+                  parent.addView(child,
+                      new LinearLayout.LayoutParams(
+                          width,height,weight));
+              }
+          
+              TextView button(
+                  LinearLayout row,
+                  String name,
+                  Runnable action) {
+          
+                  TextView v = label(name,15,MINT);
+          
+                  v.setOnClickListener(x -> action.run());
+          
+                  add(row,v,0,-1,1);
+          
+                  return v;
+              }
+          
+              void fullscreen() {
+                  getWindow().getDecorView()
+                      .setSystemUiVisibility(
+                          View.SYSTEM_UI_FLAG_FULLSCREEN |
+                          View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                          View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+                          View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+                          View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+                          View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                      );
+              }
+          
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+          
+                  getWindow().addFlags(
+                      WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+          
+                  fullscreen();
+          
+                  prefs = getSharedPreferences("volna",MODE_PRIVATE);
+          
+                  favorites = new HashSet<>(
+                      prefs.getStringSet(
+                          "favorites",
+                          Collections.emptySet()));
+          
+                  createInterface();
+          
+                  loadCatalog();
+              }
+          
+              void createInterface() {
+                  root = new FrameLayout(this);
+          
+                  root.setBackgroundColor(Color.BLACK);
+          
+                  setContentView(root);
+          
+                  video = new PlayerView(this);
+                  video.setUseController(false);
+                  video.setKeepScreenOn(true);
+          
+                  root.addView(video,-1,-1);
+          
+                  View touch = new View(this);
+          
+                  touch.setOnClickListener(v -> {
+                      if(isMenuOpen() && current != null) {
+                          closeMenu();
+                      } else {
+                          openMenu();
+                      }
+                  });
+          
+                  root.addView(touch,-1,-1);
+          
+                  status = label("",16,WHITE);
+                  status.setBackgroundColor(0xe00a182a);
+          
+                  status.setPadding(
+                      dp(12),dp(10),dp(12),dp(10));
+          
+                  status.setOnClickListener(v -> openMenu());
+          
+                  root.addView(status,
+                      new FrameLayout.LayoutParams(
+                          -1,-2,Gravity.BOTTOM));
+          
+                  status.setVisibility(View.GONE);
+          
+                  menu = new LinearLayout(this);
+          
+                  menu.setOrientation(LinearLayout.VERTICAL);
+                  menu.setBackgroundColor(0xf30a182a);
+          
+                  menu.setPadding(
+                      dp(8),dp(8),dp(8),dp(8));
+          
+                  root.addView(menu,
+                      new FrameLayout.LayoutParams(
+                          -1,-1,Gravity.BOTTOM | Gravity.LEFT));
+          
+                  root.addOnLayoutChangeListener(
+                      (v,l,t,r,b,ol,ot,or,ob) -> {
+          
+                          boolean landscape = r-l > b-t;
+          
+                          int width = landscape
+                              ? Math.min(dp(490),(r-l)*2/3)
+                              : -1;
+          
+                          int height = landscape
+                              ? -1
+                              : (b-t)*3/4;
+          
+                          FrameLayout.LayoutParams params =
+                              (FrameLayout.LayoutParams)
+                                  menu.getLayoutParams();
+          
+                          if(params.width != width ||
+                             params.height != height) {
+          
+                              params.width = width;
+                              params.height = height;
+          
+                              menu.setLayoutParams(params);
+                          }
+                      });
+          
+                  TextView brand =
+                      label("▶  ВОЛНА ТВ",20,MINT);
+          
+                  brand.setTypeface(
+                      Typeface.DEFAULT,Typeface.BOLD);
+          
+                  add(menu,brand,-1,dp(34),0);
+          
+                  LinearLayout bar = new LinearLayout(this);
+          
+                  add(menu,bar,-1,dp(42),0);
+          
+                  button(bar,"❮",() -> changeCategory(-1));
+          
+                  title = label("Все каналы",17,WHITE);
+          
+                  title.setTypeface(
+                      Typeface.DEFAULT,Typeface.BOLD);
+          
+                  add(bar,title,0,-1,4);
+          
+                  title.setOnClickListener(v -> {
+                      new AlertDialog.Builder(this)
+                          .setTitle("Разделы")
+                          .setItems(GROUPS,(d,i) -> {
+                              changeCategory(i-category);
+                          })
+                          .show();
+                  });
+          
+                  button(bar,"❯",() -> changeCategory(1));
+          
+                  listView = new ListView(this);
+          
+                  listView.setDivider(null);
+                  listView.setSelector(
+                      android.R.color.transparent);
+          
+                  add(menu,listView,-1,0,1);
+          
+                  adapter = new BaseAdapter() {
+          
+                      @Override
+                      public int getCount() {
+                          return visible.size();
+                      }
+          
+                      @Override
+                      public Object getItem(int position) {
+                          return visible.get(position);
+                      }
+          
+                      @Override
+                      public long getItemId(int position) {
+                          return position;
+                      }
+          
+                      @Override
+                      public View getView(
+                          int position,
+                          View old,
+                          ViewGroup parent) {
+          
+                          Channel c = visible.get(position);
+          
+                          boolean selected =
+                              position == cursor;
+          
+                          LinearLayout row;
+          
+                          if(old == null) {
+          
+                              row = new LinearLayout(
+                                  MainActivity.this);
+          
+                              row.setGravity(
+                                  Gravity.CENTER_VERTICAL);
+          
+                              row.setPadding(
+                                  dp(7),dp(3),dp(6),dp(3));
+          
+                              ImageView icon =
+                                  new ImageView(
+                                      MainActivity.this);
+          
+                              icon.setScaleType(
+                                  ImageView.ScaleType.FIT_CENTER);
+          
+                              add(row,icon,dp(52),dp(44),0);
+          
+                              LinearLayout column =
+                                  new LinearLayout(
+                                      MainActivity.this);
+          
+                              column.setOrientation(
+                                  LinearLayout.VERTICAL);
+          
+                              add(row,column,0,-2,1);
+          
+                              for(int j=0;j<2;j++) {
+                                  TextView text =
+                                      label("",j==0?16:13,WHITE);
+          
+                                  text.setSingleLine(true);
+          
+                                  text.setEllipsize(
+                                      android.text.TextUtils
+                                          .TruncateAt.END);
+          
+                                  text.setGravity(
+                                      Gravity.LEFT |
+                                      Gravity.CENTER_VERTICAL);
+          
+                                  add(column,text,-1,dp(25),0);
+                              }
+          
+                          } else {
+                              row = (LinearLayout)old;
+                          }
+          
+                          ImageView icon =
+                              (ImageView)row.getChildAt(0);
+          
+                          Glide.with(MainActivity.this)
+                              .load(c.logo)
+                              .placeholder(R.drawable.logo)
+                              .error(R.drawable.logo)
+                              .fitCenter()
+                              .into(icon);
+          
+                          LinearLayout column =
+                              (LinearLayout)row.getChildAt(1);
+          
+                          TextView name =
+                              (TextView)column.getChildAt(0);
+          
+                          TextView program =
+                              (TextView)column.getChildAt(1);
+          
+                          name.setText(
+                              (favorites.contains(c.id)
+                                  ? "★ " : "") + c.name);
+          
+                          Show show = c.now();
+          
+                          program.setText(
+                              show == null
+                                  ? guideState
+                                  : time(show.start) +
+                                    "  " + show.title);
+          
+                          name.setTextColor(
+                              selected ? DARK : WHITE);
+          
+                          program.setTextColor(
+                              selected ? 0xff153d42 : MUTED);
+          
+                          GradientDrawable bg =
+                              new GradientDrawable();
+          
+                          bg.setColor(
+                              selected ? MINT :
+                              position % 2 == 0
+                                  ? 0xff11243a : DARK);
+          
+                          bg.setCornerRadius(dp(10));
+          
+                          row.setBackground(bg);
+          
+                          return row;
+                      }
+                  };
+          
+                  listView.setAdapter(adapter);
+          
+                  listView.setOnItemClickListener(
+                      (parent,view,position,id) -> {
+          
+                          cursor = position;
+                          watch(visible.get(position));
+                      });
+          
+                  listView.setOnItemLongClickListener(
+                      (parent,view,position,id) -> {
+          
+                          cursor = position;
+          
+                          drawMenu();
+                          showGuide();
+          
+                          return true;
+                      });
+          
+                  footer = label(
+                      "Загрузка каналов…",13,MUTED);
+          
+                  footer.setMaxLines(2);
+          
+                  add(menu,footer,-1,dp(38),0);
+          
+                  LinearLayout tools =
+                      new LinearLayout(this);
+          
+                  add(menu,tools,-1,dp(44),0);
+          
+                  button(tools,"Программа",this::showGuide);
+                  button(tools,"★",this::toggleFavorite);
+                  button(tools,"Источник",this::settings);
+              }
+          
+              void drawMenu() {
+                  title.setText(
+                      GROUPS[category]+"  ·  "+visible.size());
+          
+                  adapter.notifyDataSetChanged();
+          
+                  if(!notice.isEmpty()) {
+                      footer.setText(notice);
+                  } else if(visible.isEmpty()) {
+                      footer.setText(
+                          loading
+                              ? "Загрузка…"
+                              : "В разделе пока нет каналов");
+                  } else {
+                      footer.setText(
+                          "OK — эфир   •   Удерживай OK — программа");
+                  }
+              }
+          
+              boolean isMenuOpen() {
+                  return menu.getVisibility() == View.VISIBLE;
+              }
+          
+              void openMenu() {
+                  closeOnFrame = false;
+          
+                  menu.setVisibility(View.VISIBLE);
+          
+                  if(current != null &&
+                     !visible.contains(current)) {
+                      category = 0;
+                  }
+          
+                  filter();
+              }
+          
+              void closeMenu() {
+                  closeOnFrame = false;
+          
+                  menu.setVisibility(View.GONE);
+          
+                  if(current != null) {
+                      if(!visible.contains(current)) {
+                          category = 0;
+                          filter();
+                      }
+          
+                      cursor = Math.max(
+                          0,visible.indexOf(current));
+                  }
+              }
+          
+              void filter() {
+                  visible.clear();
+          
+                  for(Channel c : all) {
+          
+                      if(category == 0 ||
+                         (category == 9 &&
+                          favorites.contains(c.id)) ||
+                         (category > 0 &&
+                          category < 9 &&
+                          c.groups[category])) {
+          
+                          visible.add(c);
+                      }
+                  }
+          
+                  cursor = Math.max(
+                      0,visible.indexOf(current));
+          
+                  drawMenu();
+          
+                  listView.setSelection(cursor);
+              }
+          
+              void changeCategory(int direction) {
+                  closeOnFrame = false;
+          
+                  category =
+                      (category + direction +
+                      GROUPS.length) % GROUPS.length;
+          
+                  filter();
+              }
+          
+              void toggleFavorite() {
+                  Channel c = isMenuOpen()
+                      ? (visible.isEmpty()
+                          ? null : visible.get(cursor))
+                      : current;
+          
+                  if(c == null) return;
+          
+                  boolean added = favorites.add(c.id);
+          
+                  if(!added) favorites.remove(c.id);
+          
+                  prefs.edit().putStringSet(
+                      "favorites",
+                      new HashSet<>(favorites)).apply();
+          
+                  Toast.makeText(
+                      this,
+                      added
+                          ? "★ Добавлено в избранное"
+                          : "Удалено из избранного",
+                      Toast.LENGTH_SHORT).show();
+          
+                  if(category == 9) {
+                      filter();
+                  } else {
+                      drawMenu();
+                  }
+              }
+          
+              String attribute(String line,String key) {
+                  Matcher matcher = Pattern.compile(
+                      "(?i)\\b"+key+"=\"([^\"]*)\""
+                  ).matcher(line);
+          
+                  return matcher.find()
+                      ? matcher.group(1).trim()
+                      : "";
+              }
+          
+              InputStream fetch(String address)
+                  throws Exception {
+          
+                  HttpURLConnection connection =
+                      (HttpURLConnection)
+                          new URL(address).openConnection();
+          
+                  connection.setConnectTimeout(10000);
+                  connection.setReadTimeout(18000);
+          
+                  connection.setInstanceFollowRedirects(true);
+          
+                  connection.setRequestProperty(
+                      "Accept-Encoding","identity");
+          
+                  connection.setRequestProperty(
+                      "User-Agent","VolnaTV/2.0 Android");
+          
+                  int code = connection.getResponseCode();
+          
+                  if(code != 200) {
+                      connection.disconnect();
+          
+                      throw new IOException("HTTP "+code);
+                  }
+          
+                  BufferedInputStream stream =
+                      new BufferedInputStream(
+                          connection.getInputStream(),65536);
+          
+                  stream.mark(2);
+          
+                  int a = stream.read();
+                  int b = stream.read();
+          
+                  stream.reset();
+          
+                  if(a == 31 && b == 139) {
+                      return new GZIPInputStream(stream,65536);
+                  }
+          
+                  return stream;
+              }
+          
+              List<Channel> parsePlaylist(
+                  String data,String base) throws Exception {
+          
+                  LinkedHashMap<String,Channel> map =
+                      new LinkedHashMap<>();
+          
+                  String metadata = null; String agent="",ref="";
+                  Pattern[] kinds=new Pattern[9];
+                  for(int i=2;i<9;i++)kinds[i]=Pattern.compile(TAGS[i]);
+          
+                  for(String raw : data.split("\n")) {
+          
+                      String line = raw.trim();
+          
+                      if(line.startsWith("#EXTINF:")) {
+                          metadata = line; agent="";ref="";
+                          continue;
+                      }
+          
+                      if(line.startsWith("#EXTVLCOPT:http-user-agent="))agent=line.substring(line.indexOf('=')+1);
+                      if(line.startsWith("#EXTVLCOPT:http-referrer="))ref=line.substring(line.indexOf('=')+1);
+                      if(metadata == null ||
+                         line.isEmpty() ||
+                         line.startsWith("#")) {
+                          continue;
+                      }
+          
+                      String info = metadata;
+                      metadata = null;
+          
+                      if(!info.contains(",")) continue;
+          
+                      String name = info.substring(
+                          info.lastIndexOf(',')+1);
+          
+                      name = name.replaceAll(
+                          "(?i)\\s*(\\(\\d+p\\)|\\[Geo-blocked\\]|\\[Not 24/7\\])",
+                          "").trim();
+          
+                      String url;
+          
+                      try {
+                          url = new URL(
+                              new URL(base),line).toString();
+          
+                      } catch(Exception error) {
+                          continue;
+                      }
+          
+                      if(name.isEmpty() ||
+                         !url.matches("https?://.+")) {
+                          continue;
+                      }
+          
+                      String id = canonical(attribute(info,"tvg-id"));
+                      name=name.replace("Ⓢ","").trim();
+                      if(id.contains("@Plus")&&!name.contains("+"))name+=" +"+id.substring(id.indexOf("@Plus")+5);
+          
+                      if(id.isEmpty()) id = name;
+          
+                      String keyId=id.toLowerCase(Locale.ROOT);
+                      Channel c = map.get(keyId);
+          
+                      if(c == null) {
+          
+                          c = new Channel();
+          
+                          c.id = id;
+                          c.name = name;
+                          c.logo = attribute(info,"tvg-logo");
+                          c.alias = attribute(info,"tvg-name");
+          
+                          map.put(keyId,c);
+          
+                          String key = normalize(
+                              id.split("[.@]",2)[0]);
+          
+                          for(int j=0;j<FEDERAL.length;j++) {
+          
+                              if(!id.contains("@") && (normalize(name).equals(
+                                  normalize(FEDERAL[j])) ||
+                                 key.matches(FEDERAL_IDS[j]) ||
+                                 normalize(name).matches(
+                                     FEDERAL_IDS[j]))) {
+          
+                                  c.rank = j;
+                                  c.name = FEDERAL[j];
+                                  c.groups[1] = true;
+          
+                                  if(j == 2)c.groups[2] = true;
+                                  if(j == 5)c.groups[4] = true;
+                                  if(j == 6)c.groups[7] = true;
+                                  if(j == 7)c.groups[5] = true;
+                                  if(j == 19)c.groups[8] = true;
+          
+                                  break;
+                              }
+                          }
+                      }
+          
+                      String tag =
+                          (attribute(info,"group-title")+
+                          " "+c.name)
+                          .toLowerCase(Locale.ROOT);
+          
+                      for(int k=2;k<9;k++) {
+                          if(kinds[k]
+                              .matcher(tag).find()) {
+          
+                              c.groups[k] = true;
+                          }
+                      }
+          
+                      if(!c.urls.contains(url)) {
+                          c.urls.add(url);
+                          if(!agent.isEmpty())c.agents.put(url,agent);
+                          if(ref.matches("https?://.+"))c.refs.put(url,ref);
+                      }
+                  }
+          
+                  if(map.isEmpty()) {
+                      throw new IOException(
+                          "Нет записей в плейлисте");
+                  }
+          
+                  List<Channel> result =
+                      new ArrayList<>(map.values());
+          
+                  Collections.sort(result,(a,b) ->
+                      a.rank == b.rank
+                          ? a.name.compareToIgnoreCase(b.name)
+                          : a.rank-b.rank);
+          
+                  return result;
+              }
+          
+              static final String SECOND="https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_russia.m3u8";
+              String canonical(String id) { return id.replaceFirst("(?i)@(sd|hd|fhd|uhd|4k)$",""); }
+              String readCatalog(String url) throws Exception {
+                  try(InputStream in=fetch(url); ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                      byte[] buf=new byte[32768]; int n;
+                      while((n=in.read(buf))!=-1) {
+                          if(out.size()+n>10000000)throw new IOException("Слишком большой список");
+                          out.write(buf,0,n);
+                      }
+                      String body=out.toString("UTF-8");
+                      if(!body.contains("#EXTINF:"))throw new IOException("Нет списка M3U");
+                      return body;
+                  }
+              }
+              void loadCatalog() {
+                  int generation=++revision;
+                  String source=prefs.getString("source",DEFAULT),guide=prefs.getString("guide",GUIDE);
+                  loading=true;notice="Обновляем каналы…";drawMenu();
+                  boolean builtin=DEFAULT.equals(source);
+                  boolean empty=all.isEmpty();
+                  pool.execute(()->{
+                      File cache=new File(getFilesDir(),"public.m3u");
+                      if(builtin&&empty)try(InputStream in=cache.exists()?new FileInputStream(cache):getAssets().open("start.m3u")){
+                          ByteArrayOutputStream out=new ByteArrayOutputStream();
+                          byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);
+                          List<Channel> saved=parsePlaylist(out.toString("UTF-8"),source);
+                          main.post(()->{if(generation==revision&&all.isEmpty()){notice="";install(saved);}});
+                      }catch(Exception ignored){}
+                      String raw="";
+                      try{
+                          if(builtin){
+                              Future<String> extra=pool.submit(()->readCatalog(SECOND));
+                              try{raw=readCatalog(source);}catch(Exception ignored){}
+                              try{raw+="\n"+extra.get(8,TimeUnit.SECONDS);}catch(Exception ignored){}
+                          }else raw=readCatalog(source);
+                          List<Channel> result=parsePlaylist(raw,source);
+                          if(builtin&&result.size()>100){
+                              try(FileOutputStream file=new FileOutputStream(cache)){file.write(raw.getBytes("UTF-8"));}catch(Exception ignored){}
+                          }
+                          main.post(()->{
+                              if(generation!=revision)return;
+                              loading=false;notice="";install(result);
+                              loadGuide(generation,guide,new ArrayList<>(all));
+                          });
+                      }catch(Exception e){
+                          main.post(()->{
+                              if(generation!=revision)return;
+                              loading=false;notice=all.isEmpty()?"Нет списка • Откройте источники":"Не удалось обновить • Сохранённый список";
+                              drawMenu();
+                              if(!all.isEmpty())loadGuide(generation,guide,new ArrayList<>(all));
+                          });
+                      }
+                  });
+              }
+              void install(List<Channel> data) {
+                  boolean initial=all.isEmpty();
+                  String last=current==null?prefs.getString("last",""):current.id;
+                  String selected=visible.isEmpty()?"":visible.get(cursor).id;
+                  all=data;
+                  Channel found=null;
+                  int reserves=0;
+                  for(Channel c:data){
+                      if(c.id.equals(last))found=c;
+                      if(c.urls.size()>1)reserves++;
+                  }
+                  android.util.Log.i("Volna","CATALOG "+all.size()+" reserves="+reserves);
+                  if(found!=null)current=found;
+                  filter();
+                  if(!initial&&!selected.isEmpty()){
+                      for(int i=0;i<visible.size();i++)if(visible.get(i).id.equals(selected)){cursor=i;break;}
+                      drawMenu();listView.setSelection(cursor);
+                  }
+                  if(initial&&found!=null&&active&&revision==1)watch(found);
+              }
+              long timestamp(
+                  String value,
+                  SimpleDateFormat format) throws Exception {
+          
+                  value = value.trim();
+          
+                  if(value.length()==14) {
+                      value += " +0000";
+                  }
+          
+                  return format.parse(value).getTime();
+              }
+          
+              String time(long millis) {
+                  return new SimpleDateFormat(
+                      "HH:mm",Locale.getDefault())
+                      .format(new Date(millis));
+              }
+          
+              void loadGuide(
+                  int generation,
+                  String link,
+                  List<Channel> data) {
+          
+                  pool.execute(() -> {
+          
+                      Map<String,Channel> names =
+                          new HashMap<>();
+          
+                      Map<String,Channel> lookup =
+                          new HashMap<>();
+          
+                      Map<Channel,List<Show>> table =
+                          new HashMap<>();
+          
+                      Map<Channel,String> icons =
+                          new HashMap<>();
+          
+                      for(Channel c : data) {
+          
+                          lookup.put(c.id,c);
+          
+                          names.put(normalize(c.name),c);
+          
+                          if(!c.alias.isEmpty()) {
+                              names.put(normalize(c.alias),c);
+                          }
+                      }
+          
+                      long now = System.currentTimeMillis();
+          
+                      SimpleDateFormat format =
+                          new SimpleDateFormat(
+                              "yyyyMMddHHmmss Z",Locale.US);
+          
+                      try(InputStream stream = fetch(link)) {
+          
+                          XmlPullParser xml =
+                              Xml.newPullParser();
+          
+                          xml.setInput(stream,null);
+          
+                          String key = null;
+                          String icon = "";
+          
+                          Channel match = null;
+                          Channel target = null;
+          
+                          Show show = null;
+          
+                          for(int event = xml.next();
+                              event != XmlPullParser.END_DOCUMENT;
+                              event = xml.next()) {
+          
+                              if(Thread.currentThread()
+                                  .isInterrupted() ||
+                                  generation != revision) {
+                                  return;
+                              }
+          
+                              if(event != XmlPullParser.START_TAG &&
+                                 event != XmlPullParser.END_TAG) {
+                                  continue;
+                              }
+          
+                              String node = xml.getName();
+          
+                              if(event ==
+                                  XmlPullParser.START_TAG) {
+          
+                                  if(node.equals("channel")) {
+          
+                                      key = xml.getAttributeValue(
+                                          null,"id");
+          
+                                      match = lookup.get(key);
+                                      icon = "";
+          
+                                  } else if(key != null &&
+                                      node.equals("display-name") &&
+                                      match == null) {
+          
+                                      match = names.get(
+                                          normalize(xml.nextText()));
+          
+                                  } else if(key != null &&
+                                      node.equals("icon")) {
+          
+                                      icon = xml.getAttributeValue(
+                                          null,"src");
+          
+                                  } else if(node.equals(
+                                      "programme")) {
+          
+                                      target = lookup.get(
+                                          xml.getAttributeValue(
+                                              null,"channel"));
+          
+                                      show = null;
+          
+                                      if(target != null) {
+          
+                                          try {
+                                              long start =
+                                                  timestamp(
+                                                      xml.getAttributeValue(
+                                                          null,"start"),
+                                                      format);
+          
+                                              long end =
+                                                  timestamp(
+                                                      xml.getAttributeValue(
+                                                          null,"stop"),
+                                                      format);
+          
+                                              if(end > now-3600000L &&
+                                                 start < now+
+                                                 48*3600000L) {
+          
+                                                  show = new Show();
+                                                  show.start = start;
+                                                  show.end = end;
+                                              }
+          
+                                          } catch(Exception ignored) {}
+                                      }
+          
+                                  } else if(show != null &&
+                                      node.equals("title")) {
+          
+                                      show.title = xml.nextText();
+          
+                                  } else if(show != null &&
+                                      node.equals("desc")) {
+          
+                                      String description =
+                                          xml.nextText();
+          
+                                      show.desc =
+                                          description.substring(
+                                              0,
+                                              Math.min(
+                                                  800,
+                                                  description.length()));
+                                  }
+          
+                              } else if(node.equals("channel")) {
+          
+                                  if(match != null) {
+          
+                                      lookup.put(key,match);
+          
+                                      if(icon != null &&
+                                         !icon.isEmpty()) {
+                                          icons.put(match,icon);
+                                      }
+                                  }
+          
+                                  key = null;
+          
+                              } else if(node.equals("programme")) {
+          
+                                  if(show != null &&
+                                     show.title != null &&
+                                     target != null) {
+          
+                                      List<Show> slots =
+                                          table.get(target);
+          
+                                      if(slots == null) {
+                                          slots = new ArrayList<>();
+                                          table.put(target,slots);
+                                      }
+          
+                                      slots.add(show);
+                                  }
+          
+                                  show = null;
+                              }
+                          }
+          
+                          for(List<Show> slots : table.values()) {
+                              Collections.sort(slots,
+                                  (a,b) -> Long.compare(
+                                      a.start,b.start));
+                          }
+          
+                          main.post(() -> {
+          
+                              if(generation != revision) return;
+          
+                              for(Channel c : data) {
+          
+                                  if(table.containsKey(c)) {
+                                      c.shows = table.get(c);
+                                  }
+          
+                                  if(icons.containsKey(c) &&
+                                     (c.logo.isEmpty() ||
+                                      c.logo.toLowerCase(Locale.ROOT)
+                                          .contains(".svg"))) {
+          
+                                      c.logo = icons.get(c);
+                                  }
+                              }
+          
+                              guideState = "Нет данных о передаче";
+          
+                              drawMenu();
+          
+                              main.postDelayed(() -> {
+                                  if(generation == revision) {
+                                      loadGuide(
+                                          generation,link,data);
+                                  }
+                              },6*3600000L);
+                          });
+          
+                      } catch(Exception e) {
+          
+                          main.post(() -> {
+                              if(generation == revision) {
+                                  guideState =
+                                      "Программа недоступна";
+          
+                                  drawMenu();
+                              }
+                          });
+                      }
+                  });
+              }
+          
+              void showGuide() {
+                  closeOnFrame = false;
+          
+                  if(visible.isEmpty()) return;
+          
+                  Channel c = visible.get(cursor);
+          
+                  List<Show> schedule = c.shows;
+          
+                  if(schedule.isEmpty()) {
+          
+                      Toast.makeText(
+                          this,guideState,
+                          Toast.LENGTH_LONG).show();
+          
+                      return;
+                  }
+          
+                  List<String> labels = new ArrayList<>();
+          
+                  int first = 0;
+          
+                  SimpleDateFormat day =
+                      new SimpleDateFormat(
+                          "EE dd.MM  HH:mm",
+                          new Locale("ru"));
+          
+                  Show liveShow = c.now();
+          
+                  for(Show s : schedule) {
+          
+                      boolean live = s == liveShow;
+          
+                      if(live) first = labels.size();
+          
+                      labels.add(
+                          (live ? "▶ Сейчас  " : "") +
+                          day.format(new Date(s.start)) +
+                          " – " + time(s.end) +
+                          "\n" + s.title);
+                  }
+          
+                  AlertDialog dialog =
+                      new AlertDialog.Builder(this)
+                          .setTitle(c.name+" • Программа")
+                          .setItems(
+                              labels.toArray(new String[0]),
+                              null)
+                          .setNegativeButton("Закрыть",null)
+                          .create();
+          
+                  dialog.show();
+          
+                  ListView lines = dialog.getListView();
+          
+                  lines.setSelection(first);
+          
+                  lines.setOnItemClickListener(
+                      (parent,view,index,id) -> {
+          
+                          Show s = schedule.get(index);
+          
+                          new AlertDialog.Builder(this)
+                              .setTitle(s.title)
+                              .setMessage(
+                                  time(s.start)+" – "+
+                                  time(s.end)+"\n\n"+
+                                  (s.desc.isEmpty()
+                                      ? "Описание не указано"
+                                      : s.desc))
+                              .setPositiveButton("Назад",null)
+                              .show();
+                      });
+              }
+          
+              void settings() {
+                  closeOnFrame = false;
+          
+                  LinearLayout box =
+                      new LinearLayout(this);
+          
+                  box.setOrientation(
+                      LinearLayout.VERTICAL);
+          
+                  box.setPadding(
+                      dp(16),dp(12),dp(16),dp(12));
+          
+                  EditText playlist = new EditText(this);
+                  EditText guide = new EditText(this);
+          
+                  playlist.setText(
+                      prefs.getString("source",DEFAULT));
+          
+                  guide.setText(
+                      prefs.getString("guide",GUIDE));
+          
+                  box.addView(label(
+                      "Плейлист M3U",15,MINT));
+          
+                  box.addView(playlist);
+          
+                  box.addView(label(
+                      "Телепрограмма XMLTV",15,MINT));
+          
+                  box.addView(guide);
+          
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.addView(box);
+          
+                  new AlertDialog.Builder(this)
+                      .setTitle("Источники каналов")
+                      .setView(scroll)
+          
+                      .setPositiveButton("Применить",(d,i) -> {
+          
+                          String a =
+                              playlist.getText()
+                                  .toString().trim();
+          
+                          String b =
+                              guide.getText()
+                                  .toString().trim();
+          
+                          if(!a.matches("https?://.+") ||
+                             !b.matches("https?://.+")) {
+          
+                              Toast.makeText(
+                                  this,
+                                  "Нужны ссылки HTTP или HTTPS",
+                                  Toast.LENGTH_LONG).show();
+          
+                              return;
+                          }
+          
+                          prefs.edit()
+                              .putString("source",a)
+                              .putString("guide",b)
+                              .apply();
+          
+                          loadCatalog();
+                      })
+          
+                      .setNeutralButton("Сброс",(d,i) -> {
+          
+                          prefs.edit()
+                              .remove("source")
+                              .remove("guide")
+                              .apply();
+          
+                          loadCatalog();
+                      })
+          
+                      .setNegativeButton("Назад",null)
+                      .show();
+              }
+          
+              final Runnable hideStatus = () -> {
+                  status.setVisibility(View.GONE);
+              };
+          
+              void info(String value) {
+                  main.removeCallbacks(hideStatus);
+          
+                  status.setText(value);
+                  status.setVisibility(View.VISIBLE);
+              }
+          
+              void releasePlayer() {
+                  token++;
+          
+                  if(player != null) {
+          
+                      ExoPlayer old = player;
+          
+                      player = null;
+          
+                      video.setPlayer(null);
+          
+                      old.release();
+                  }
+              }
+          
+              List<String> routes=new ArrayList<>();
+              final Set<String> failed=new HashSet<>(),played=new HashSet<>();
+              boolean retries=false;
+              void watch(Channel c){
+                  if(c==null||!active)return;
+                  if(current==c&&player!=null&&hasFrame&&player.isPlaying()){closeMenu();announce();return;}
+                  current=c;closeOnFrame=isMenuOpen();startStreams();
+              }
+              void startStreams(){
+                  routes=new ArrayList<>(current.urls);
+                  int good=prefs.getInt("ok."+current.id,0);
+                  for(String u:new ArrayList<>(routes))if(good!=0&&u.hashCode()==good){routes.remove(u);routes.add(0,u);break;}
+                  if(routes.size()==1)routes.add(routes.get(0));
+                  attempt=0;retries=false;play();
+              }
+              void announce(){
+                  if(current==null)return;
+                  Show s=current.now();
+                  info("●  "+current.name+(s==null?"":"     "+time(s.start)+"   "+s.title)+"\nОК  ·  Список каналов");
+                  main.postDelayed(hideStatus,3700);
+              }
+              void play(){
+                  releasePlayer();
+                  if(!active||current==null||routes.isEmpty())return;
+                  int g=token;hasFrame=false;
+                  String u=routes.get(attempt),low=u.toLowerCase(Locale.ROOT);
+                  String id=current.id;
+                  notice="Подключение   "+(attempt+1)+" / "+routes.size()+"   •   "+current.name;
+                  drawMenu();info(notice);
+                  DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory()
+                      .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(5000).setReadTimeoutMs(7000)
+                      .setUserAgent(current.agents.containsKey(u)?current.agents.get(u):"VolnaTV/3.0 (Android)");
+                  if(current.refs.containsKey(u))http.setDefaultRequestProperties(Collections.singletonMap("Referer",current.refs.get(u)));
+                  DefaultRenderersFactory render=new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+                  player=new ExoPlayer.Builder(this,render).setMediaSourceFactory(new DefaultMediaSourceFactory(http))
+                      .setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                          .setBufferDurationsMs(6000,26000,1150,2400).build()).build();
+                  video.setPlayer(player);
+                  if(prefs.getBoolean("lite",false)||attempt>0)player.setTrackSelectionParameters(
+                      player.getTrackSelectionParameters().buildUpon().setMaxVideoSize(1280,720).setMaxVideoBitrate(3200000).build());
+                  player.addListener(new Player.Listener(){
+                      public void onRenderedFirstFrame(){
+                          if(token!=g)return;
+                          hasFrame=true;notice="";failed.remove(id);played.add(id);
+                          android.util.Log.i("Volna","FRAME "+id+" source="+(attempt+1));
+                          if(closeOnFrame)menu.setVisibility(View.GONE);
+                          closeOnFrame=false;
+                          prefs.edit().putString("last",id).putInt("ok."+id,u.hashCode()).apply();
+                          drawMenu();announce();
+                      }
+                      public void onPlayerError(PlaybackException ex){
+                          if(g!=token)return;
+                          String why="Ошибка плеера "+ex.errorCode;
+                          if(ex.errorCode==PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW)why="Сдвинулось окно эфира";
+                          for(Throwable e=ex;e!=null;e=e.getCause()){
+                              if(e instanceof HttpDataSource.InvalidResponseCodeException){
+                                  int n=((HttpDataSource.InvalidResponseCodeException)e).responseCode;
+                                  why=(n==403||n==451)?"Доступ ограничен ("+n+")":"Ответ сервера "+n;break;
+                              }
+                              if(e instanceof UnknownHostException)why="Адрес не найден";
+                              if(e instanceof SocketTimeoutException)why="Сервер не отвечает";
+                              if(e instanceof javax.net.ssl.SSLException)why="Ошибка сертификата сервера";
+                          }
+                          fail(g,why);
+                      }
+                      public void onPlaybackStateChanged(int state){
+                          if(g!=token)return;
+                          if(state==Player.STATE_ENDED)fail(g,"Эфир завершён");
+                          if(state==Player.STATE_BUFFERING&&hasFrame)info("Восстановление эфира…");
+                          if(state==Player.STATE_READY&&hasFrame)announce();
+                      }
+                  });
+                  MediaItem.Builder item=new MediaItem.Builder().setUri(u);
+                  if(low.contains(".mpd"))item.setMimeType(MimeTypes.APPLICATION_MPD);
+                  else if(low.contains(".m3u8")||low.contains("/hls/")||(attempt>0&&current.urls.size()==1))item.setMimeType(MimeTypes.APPLICATION_M3U8);
+                  player.setMediaItem(item.build());player.prepare();player.play();
+                  main.postDelayed(new Runnable(){
+                      long pos=-1,changed=SystemClock.elapsedRealtime();
+                      public void run(){
+                          if(g!=token||player==null)return;
+                          long now=SystemClock.elapsedRealtime(),at=player.getCurrentPosition();
+                          if(hasFrame&&player.isPlaying()&&pos!=at){pos=at;changed=now;}
+                          if(now-changed>=(hasFrame?14000:(routes.size()>2?9000:12000))){fail(g,"Нет изображения");return;}
+                          main.postDelayed(this,1000);
+                      }
+                  },1000);
+              }
+              void fail(int g,String why){
+                  if(g!=token)return;
+                  android.util.Log.i("Volna","FAIL "+current.id+" "+why);
+                  boolean recovering=hasFrame;
+                  releasePlayer();int next=token;
+                  if(recovering&&!retries){retries=true;routes.add(routes.get(attempt));}
+                  if(++attempt<routes.size()){
+                      main.postDelayed(()->{if(next==token&&active)play();},300);return;
+                  }
+                  failed.add(current.id);played.remove(current.id);
+                  closeOnFrame=false;notice=why+"   •   ОК — повторить";drawMenu();
+                  info(current.name+"   •   "+why+"\nОК — выбрать другой канал");
+                  if(!isMenuOpen())openMenu();
+              }
+              void move(int direction,boolean tune) {
+                  if(visible.isEmpty()) return;
+          
+                  closeOnFrame = false;
+          
+                  cursor = (cursor+direction+
+                      visible.size()) % visible.size();
+          
+                  if(tune) {
+                      watch(visible.get(cursor));
+                  } else {
+                      drawMenu();
+                      listView.setSelection(cursor);
+                  }
+              }
+          
+              void actions() {
+                  closeOnFrame = false;
+          
+                  new AlertDialog.Builder(this)
+                      .setTitle("Волна ТВ")
+          
+                      .setItems(new String[]{
+                          "Список каналов",
+                          "Телепрограмма",
+                          "Добавить или убрать из избранного",
+                          "Источники каналов",
+                          "Обновить список",
+                          "Выйти"
+          
+                      },(dialog,index) -> {
+          
+                          switch(index) {
+          
+                              case 0:
+                                  openMenu();
+                                  break;
+          
+                              case 1:
+                                  if(!isMenuOpen())openMenu();
+                                  showGuide();
+                                  break;
+          
+                              case 2:
+                                  toggleFavorite();
+                                  break;
+          
+                              case 3:
+                                  settings();
+                                  break;
+          
+                              case 4:
+                                  loadCatalog();
+                                  break;
+          
+                              case 5:
+                                  finish();
+                                  break;
+                          }
+                      })
+          
+                      .show();
+              }
+          
+              final Runnable holdAction = () -> {
+          
+                  held = true;
+          
+                  if(!isMenuOpen()) openMenu();
+          
+                  if(visible.isEmpty()) {
+                      actions();
+                  } else {
+                      showGuide();
+                  }
+              };
+          
+              boolean isOK(int key) {
+                  return key == KeyEvent.KEYCODE_DPAD_CENTER ||
+                         key == KeyEvent.KEYCODE_ENTER ||
+                         key == KeyEvent.KEYCODE_NUMPAD_ENTER;
+              }
+          
+              @Override
+              public boolean dispatchKeyEvent(KeyEvent event) {
+          
+                  int key = event.getKeyCode();
+          
+                  boolean down =
+                      event.getAction() == KeyEvent.ACTION_DOWN;
+          
+                  if(isOK(key)) {
+          
+                      if(down && event.getRepeatCount()==0) {
+          
+                          held = false;
+          
+                          main.removeCallbacks(holdAction);
+          
+                          main.postDelayed(holdAction,650);
+                      }
+          
+                      if(!down) {
+          
+                          main.removeCallbacks(holdAction);
+          
+                          if(!held && !event.isCanceled()) {
+          
+                              if(!isMenuOpen()) {
+          
+                                  openMenu();
+          
+                              } else if(visible.isEmpty()) {
+          
+                                  actions();
+          
+                              } else {
+          
+                                  watch(visible.get(cursor));
+                              }
+                          }
+                      }
+          
+                      return true;
+                  }
+          
+                  switch(key) {
+          
+                      case KeyEvent.KEYCODE_DPAD_UP:
+          
+                      case KeyEvent.KEYCODE_DPAD_DOWN:
+          
+                      case KeyEvent.KEYCODE_DPAD_LEFT:
+          
+                      case KeyEvent.KEYCODE_DPAD_RIGHT:
+          
+                      case KeyEvent.KEYCODE_MENU:
+          
+                      case KeyEvent.KEYCODE_INFO:
+          
+                      case KeyEvent.KEYCODE_CHANNEL_UP:
+          
+                      case KeyEvent.KEYCODE_CHANNEL_DOWN:
+          
+                      case KeyEvent.KEYCODE_PROG_RED:
+          
+                          if(!down) return true;
+          
+                          if(event.getRepeatCount()>0 &&
+                             key!=KeyEvent.KEYCODE_DPAD_UP &&
+                             key!=KeyEvent.KEYCODE_DPAD_DOWN) {
+          
+                              return true;
+                          }
+          
+                          if(key == KeyEvent.KEYCODE_MENU) {
+          
+                              actions();
+          
+                          } else if(key ==
+                              KeyEvent.KEYCODE_INFO) {
+          
+                              if(!isMenuOpen())openMenu();
+          
+                              showGuide();
+          
+                          } else if(key ==
+                              KeyEvent.KEYCODE_PROG_RED) {
+          
+                              toggleFavorite();
+          
+                          } else if(key ==
+                              KeyEvent.KEYCODE_DPAD_LEFT ||
+                              key ==
+                              KeyEvent.KEYCODE_DPAD_RIGHT) {
+          
+                              if(!isMenuOpen()) {
+          
+                                  openMenu();
+          
+                              } else {
+          
+                                  changeCategory(
+                                      key ==
+                                      KeyEvent.KEYCODE_DPAD_LEFT
+                                          ? -1 : 1);
+                              }
+          
+                          } else if(key ==
+                              KeyEvent.KEYCODE_CHANNEL_UP) {
+          
+                              move(1,true);
+          
+                          } else if(key ==
+                              KeyEvent.KEYCODE_CHANNEL_DOWN) {
+          
+                              move(-1,true);
+          
+                          } else {
+          
+                              move(
+                                  key ==
+                                  KeyEvent.KEYCODE_DPAD_UP
+                                      ? -1 : 1,
+          
+                                  !isMenuOpen());
+                          }
+          
+                          return true;
+                  }
+          
+                  return super.dispatchKeyEvent(event);
+              }
+          
+              @Override
+              public void onBackPressed() {
+          
+                  if(isMenuOpen() && current != null) {
+          
+                      closeMenu();
+          
+                      return;
+                  }
+          
+                  new AlertDialog.Builder(this)
+                      .setTitle("Выйти из Волны ТВ?")
+                      .setPositiveButton(
+                          "Выйти",(d,i)->finish())
+                      .setNegativeButton(
+                          "Остаться",null)
+                      .show();
+              }
+          
+              final Runnable tick = new Runnable() {
+          
+                  @Override
+                  public void run() {
+          
+                      if(isMenuOpen()) drawMenu();
+          
+                      main.postDelayed(this,30000);
+                  }
+              };
+          
+              @Override
+              protected void onStart() {
+                  super.onStart();
+          
+                  active = true;
+          
+                  fullscreen();
+          
+                  getWindow().addFlags(
+                      WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+          
+                  main.post(tick);
+          
+                  if(current != null) {
+          
+                      attempt = 0;
+                      closeOnFrame = false;
+          
+                      startStreams();
+                  }
+              }
+          
+              @Override
+              protected void onStop() {
+          
+                  active = false;
+          
+                  main.removeCallbacks(holdAction);
+                  main.removeCallbacks(tick);
+          
+                  releasePlayer();
+          
+                  super.onStop();
+              }
+          
+              @Override
+              protected void onDestroy() {
+          
+                  revision++;
+          
+                  pool.shutdownNow();
+          
+                  main.removeCallbacksAndMessages(null);
+          
+                  super.onDestroy();
+              }
+          
+              @Override
+              public void onWindowFocusChanged(
+                  boolean hasFocus) {
+          
+                  super.onWindowFocusChanged(hasFocus);
+          
+                  if(hasFocus) fullscreen();
+              }
+          }
+          EOF
+
+      - name: Create source ZIP
+        shell: bash
+        run: |
+          zip -qr VolnaTV.zip \
+            settings.gradle \
+            build.gradle \
+            gradle.properties \
+            app
+
+          unzip -tq VolnaTV.zip
+
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          path: VolnaTV.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          set -e
+
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+
+          if [ ! -f "$SDK/platforms/android-35/android.jar" ] ||
+             [ ! -f "$SDK/build-tools/35.0.0/apksigner" ]; then
+
+            MANAGER=$(find "$SDK/cmdline-tools" \
+              -type f -name sdkmanager |
+              sort -V |
+              tail -n 1)
+
+            test -x "$MANAGER"
+
+            "$MANAGER" --sdk_root="$SDK" \
+              "platforms;android-35" \
+              "build-tools;35.0.0"
+          fi
+
+      - name: Build Volna TV APK
+        shell: bash
+        run: |
+          set -e
+
+          gradle :app:assembleDebug \
+            --no-daemon \
+            --stacktrace
+
+          cp app/build/outputs/apk/debug/app-debug.apk \
+            VolnaTV-3.0.apk
+
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" \
+            verify --verbose VolnaTV-3.0.apk
+
+      - name: Upload Volna TV APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: VolnaTV-3.0.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Test channel playback on Android
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$PATH"
+          sudo chmod 666 /dev/kvm
+          export ANDROID_USER_HOME=$HOME/.android
+          export ANDROID_AVD_HOME=$HOME/.android/avd
+          mkdir -p "$ANDROID_AVD_HOME"
+          img='system-images;android-33;default;x86_64'
+          sdkmanager --install emulator platform-tools "$img" > sdk.log || { tail sdk.log; exit 1; }
+          echo no | avdmanager create avd --force -n wave -k "$img" -p "$ANDROID_AVD_HOME/wave.avd"
+          if ! test -f "$ANDROID_AVD_HOME/wave.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/wave.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/wave.ini"
+          fi
+          emulator -avd wave -no-snapshot -no-audio -no-window -no-boot-anim -gpu swiftshader -cores 2 > emulator.log 2>&1 &
+          pid=$!
+          trap 'adb emu kill || true' EXIT
+          for i in {1..100}; do kill -0 "$pid"; if [[ $(timeout 4 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then break; fi; sleep 2; done
+          adb install VolnaTV-3.0.apk
+          adb shell wm size 720x1280
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 1
+          adb logcat -c
+          adb shell am start -W -n tv.volna.live/tv.volna.MainActivity
+          sleep 6
+          adb shell input keyevent 23
+          sleep 17
+          for i in 1 2 3 4; do adb shell input keyevent 166; sleep 13; done
+          adb logcat -d -s Volna | tail -50
+          adb logcat -d -b crash | tail -25
+          adb shell pidof tv.volna.live
+          adb shell dumpsys power | grep -i 'screen_bright' | head -3 || true
+          adb logcat -d -s Volna | grep 'FRAME '
