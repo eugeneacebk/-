@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [volna-3]
+    paths: [.github/workflows/volna.yml]
 
 permissions:
   contents: read
@@ -26,6 +27,28 @@ jobs:
           curl -fsSL --retry 2 --max-time 25 https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_russia.m3u8 -o extra.m3u && { echo >> app/src/main/assets/start.m3u; cat extra.m3u >> app/src/main/assets/start.m3u; } || true
           grep -c '^#EXTINF' app/src/main/assets/start.m3u
 
+          curl -fsSL --retry 2 --max-time 60 https://iptv-org.github.io/api/streams.json -o feeds.json
+          python3 - <<'PY'
+          import json,urllib.parse,ipaddress
+          seen=set()
+          with open('app/src/main/assets/extra.tsv','w') as out:
+              for item in json.load(open('feeds.json')):
+                  ch=item.get('channel') or ''
+                  feed=item.get('feed') or ''
+                  if not ch.endswith('.ru'):continue
+                  if feed not in ('HD','FHD','SD','UHD','4K',''):ch+='@'+feed
+                  url=item.get('url') or ''
+                  u=urllib.parse.urlsplit(url)
+                  if u.scheme not in ('http','https') or not u.hostname or u.username or u.password:continue
+                  if u.hostname=='live-gtrk.smotrim.ru':continue
+                  try:
+                      if not ipaddress.ip_address(u.hostname).is_global:continue
+                  except ValueError:pass
+                  if (ch,u.hostname) in seen:continue
+                  seen.add((ch,u.hostname))
+                  fields=[ch,url,item.get('user_agent') or '',item.get('referrer') or '']
+                  if all(not any(c in val for c in '\t\r\n') for val in fields):print(*fields,sep='\t',file=out)
+          PY
           cat > settings.gradle <<'EOF'
           pluginManagement {
               repositories {
@@ -277,7 +300,8 @@ jobs:
                   "Развлекательные",
                   "Новостные",
                   "Музыкальные",
-                  "★ Избранное"
+                  "★ Избранное",
+                  "Просмотренные"
               };
           
               static final String[] TAGS = {
@@ -320,8 +344,8 @@ jobs:
                   "rossiya1|russia1",
                   "matchtv|match",
                   "ntv",
-                  "5tv|pyatyykanal|channel5",
-                  "rossiyak|rossiyakultura|россиякультура",
+                  "5tv|5kanal|pyatyykanal|channel5",
+                  "rossiyak|russiak|rossiyakultura|россиякультура",
                   "rossiya24|russia24",
                   "karusel|carousel",
                   "otr",
@@ -518,7 +542,7 @@ jobs:
                   video=new PlayerView(this);video.setUseController(false);video.setKeepScreenOn(true);
                   stage.addView(video,-1,-1);
                   View click=new View(this);
-                  click.setOnClickListener(v->{if(isMenuOpen()&&current!=null)closeMenu();else openMenu();});
+                  click.setOnClickListener(v->{if(isMenuOpen()&&current!=null&&player!=null)closeMenu();else openMenu();});
                   stage.addView(click,-1,-1);
                   status=label("",16,WHITE);status.setPadding(dp(18),dp(11),dp(18),dp(11));
                   status.setBackground(rounded(0xeb17171e,14));status.setVisibility(8);
@@ -668,8 +692,8 @@ jobs:
           
                   for(Channel c : all) {
           
-                      if(!search.isEmpty()&&!normalize(c.name+" "+(c.now()==null?"":c.now().title)).contains(normalize(search)))continue;
-                      if(category == 0 ||
+                      Show live=c.now();if(!search.isEmpty()&&!normalize(c.name+" "+(live==null?"":live.title)).contains(normalize(search)))continue;
+                      if(category == 10 && prefs.contains("ok."+c.id) || category == 0 ||
                          (category == 9 &&
                           favorites.contains(c.id)) ||
                          (category > 0 &&
@@ -680,6 +704,7 @@ jobs:
                       }
                   }
           
+                  if(category==10)Collections.sort(visible,(a,b)->Long.compare(prefs.getLong("time."+b.id,0L),prefs.getLong("time."+a.id,0L)));
                   cursor = Math.max(
                       0,visible.indexOf(current));
           
@@ -844,6 +869,14 @@ jobs:
                       if(id.isEmpty()) id = name;
           
                       String keyId=id.toLowerCase(Locale.ROOT);
+                      if(!id.contains("@")){
+                          String key=normalize(id.split("[.@]",2)[0]);
+                          for(int j=0;j<FEDERAL.length;j++){
+                              if(normalize(name).equals(normalize(FEDERAL[j]))||key.matches(FEDERAL_IDS[j])||normalize(name).matches(FEDERAL_IDS[j])){
+                                  keyId="federal-"+j;break;
+                              }
+                          }
+                      }
                       Channel c = map.get(keyId);
           
                       if(c == null) {
@@ -896,6 +929,7 @@ jobs:
                           }
                       }
           
+                      if(c.rank>19&&name.matches(".*[А-Яа-яЁё].*")&&!c.name.matches(".*[А-Яа-яЁё].*")){c.alias=c.name;c.name=name;}
                       if(!c.urls.contains(url)) {
                           c.urls.add(url);
                           if(!agent.isEmpty())c.agents.put(url,agent);
@@ -908,8 +942,12 @@ jobs:
                           "Нет записей в плейлисте");
                   }
           
+                  if(DEFAULT.equals(base)){
+                      for(Channel c:new ArrayList<>(map.values()))map.put(c.id.toLowerCase(Locale.ROOT),c);
+                      supplement(map);
+                  }
                   List<Channel> result =
-                      new ArrayList<>(map.values());
+                      new ArrayList<>(new LinkedHashSet<>(map.values()));
           
                   Collections.sort(result,(a,b) ->
                       a.rank == b.rank
@@ -919,6 +957,35 @@ jobs:
                   return result;
               }
           
+              void supplement(Map<String,Channel> map){
+                  try(BufferedReader br=new BufferedReader(new InputStreamReader(getAssets().open("extra.tsv"),"UTF-8"))){
+                      String l;
+                      while((l=br.readLine())!=null){
+                          String[] row=l.split("\t",-1);
+                          if(row.length!=4)continue;
+                          Channel c=map.get(row[0].toLowerCase(Locale.ROOT));
+                          if(c==null)continue;
+                          String u=row[1];if(!c.urls.contains(u))c.urls.add(u);
+                          if(!row[2].isEmpty())c.agents.put(u,row[2]);
+                          if(!row[3].isEmpty())c.refs.put(u,row[3]);
+                      }
+                  }catch(IOException ignored){}
+                  for(Channel c:map.values()){
+                      Collections.sort(c.urls,(a,b)->priority(a)-priority(b));
+                      if(c.urls.size()>7)c.urls=new ArrayList<>(c.urls.subList(0,7));
+                  }
+              }
+              int priority(String u){
+                  String host=android.net.Uri.parse(u).getHost();
+                  if(host==null)return 50;
+                  if(host.equals("edge01.cdn.omxx.net"))return 0;
+                  if(host.endsWith(".ntv.ru")||host.endsWith(".smotrim.ru")||host.endsWith(".1internet.tv")||host.endsWith(".cdnvideo.ru"))return 1;
+                  if(host.startsWith("31.148."))return 20;
+                  if(host.endsWith(".televizor-24-tochka.ru"))return 16;
+                  if(host.endsWith(".ngenix.net"))return 9;
+                  if(host.matches("[0-9.]+"))return 12;
+                  return u.startsWith("https:")?4:6;
+              }
               static final String SECOND="https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_russia.m3u8";
               String canonical(String id) { return id.replaceFirst("(?i)@(sd|hd|fhd|uhd|4k)$",""); }
               String readCatalog(String url) throws Exception {
@@ -1012,6 +1079,13 @@ jobs:
                       .format(new Date(millis));
               }
           
+              InputStream guideStream(String url)throws Exception{
+                  try{return fetch(url);}catch(Exception err){
+                      android.util.Log.i("Volna","EPG connection "+err.getClass().getSimpleName());
+                      if(!url.equals(GUIDE))throw err;
+                      return fetch("http://epg.one/ru.xml.gz");
+                  }
+              }
               void loadGuide(
                   int generation,
                   String link,
@@ -1034,6 +1108,9 @@ jobs:
                       for(Channel c : data) {
           
                           lookup.put(c.id,c);
+                          if(c.rank==5)names.put("россиякультура",c);
+                          if(c.rank==9)names.put("твц",c);
+                          if(c.rank==4)names.put("5канал",c);
           
                           names.put(normalize(c.name),c);
           
@@ -1048,12 +1125,12 @@ jobs:
                           new SimpleDateFormat(
                               "yyyyMMddHHmmss Z",Locale.US);
           
-                      try(InputStream stream = fetch(link)) {
+                      try(InputStream stream = guideStream(link)) {
           
                           XmlPullParser xml =
                               Xml.newPullParser();
           
-                          xml.setInput(stream,null);
+                          xml.setInput(stream,"UTF-8");
           
                           String key = null;
                           String icon = "";
@@ -1235,6 +1312,7 @@ jobs:
           
                           main.post(() -> {
                               if(generation == revision) {
+                                  android.util.Log.i("Volna","GUIDE ERROR "+e.getClass().getSimpleName()+" line "+e.getStackTrace()[0].getLineNumber());
                                   guideState =
                                       "Программа недоступна";
           
@@ -1455,6 +1533,7 @@ jobs:
                   int g=token;hasFrame=false;
                   String u=routes.get(attempt),low=u.toLowerCase(Locale.ROOT);
                   String id=current.id;
+                  android.util.Log.i("Volna","TRY "+id+" "+(attempt+1)+"/"+routes.size());
                   notice="Подключение   "+(attempt+1)+" / "+routes.size()+"   •   "+current.name;
                   drawMenu();info(notice);
                   DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory()
@@ -1475,7 +1554,7 @@ jobs:
                           android.util.Log.i("Volna","FRAME "+id+" source="+(attempt+1));
                           if(closeOnFrame)menu.setVisibility(View.GONE);layoutPanels();
                           closeOnFrame=false;
-                          prefs.edit().putString("last",id).putInt("ok."+id,u.hashCode()).apply();
+                          prefs.edit().putString("last",id).putLong("time."+id,System.currentTimeMillis()).putInt("ok."+id,u.hashCode()).apply();
                           drawMenu();announce();
                       }
                       public void onPlayerError(PlaybackException ex){
@@ -1765,7 +1844,7 @@ jobs:
               public void onBackPressed() {
           
                   if(isMenuOpen()&&!search.isEmpty()){search="";filter();return;}
-                  if(isMenuOpen() && current != null) {
+                  if(isMenuOpen() && current != null && player!=null) {
           
                       closeMenu();
           
@@ -1960,8 +2039,17 @@ jobs:
           adb shell uiautomator dump /sdcard/menu.xml >/dev/null || true
           adb shell cat /sdcard/menu.xml | grep -o 'text="[^"]*"' | head -35 || true
           adb shell input keyevent 23
-          sleep 17
-          for i in 1 2 3 4 5 6 7 8; do adb shell input keyevent 166; sleep 11; done
+          sleep 20
+          adb logcat -d -s Volna | tail -25 | tee -a test.log
+          for i in 1 2 3 4 5 6 7 8 9; do
+            adb logcat -c
+            adb shell input keyevent 166
+            for n in {1..25}; do
+              sleep 1
+              if adb logcat -d -s Volna | grep -q 'FRAME '; then sleep 2; break; fi
+            done
+            adb logcat -d -s Volna | tail -25 | tee -a test.log
+          done
           adb shell input keyevent 21
           sleep 1
           adb shell input keyevent 22
@@ -1976,4 +2064,4 @@ jobs:
           adb logcat -d -b crash | tail -25
           adb shell pidof tv.volna.live
           adb shell dumpsys power | grep -i 'screen_bright' | head -3 || true
-          adb logcat -d -s Volna | grep 'FRAME '
+          grep 'FRAME ' test.log
