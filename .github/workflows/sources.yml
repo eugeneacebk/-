@@ -10,12 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -fsSL --max-time 25 https://raw.githubusercontent.com/smolnp/IPTVru/gh-pages/IPTVstable.m3u8 > stable.m3u
+          curl -fsSL --max-time 60 https://iptv-org.github.io/api/streams.json > feeds.json
           python3 - <<'PY'
-          import urllib.parse
-          lines=open('stable.m3u').read().splitlines()
-          print('TV',len(lines))
-          for line in lines[:125]:
-           if line.startswith('#EXTINF'):print('TV',line.split(',')[-1])
-           if line.startswith('http'):print('URL',urllib.parse.urlsplit(line.strip()).hostname)
+          import json,urllib.parse,collections
+          streams=[x for x in json.load(open('feeds.json')) if (x.get('channel') or '').endswith('.ru')]
+          print('TV',len(streams),collections.Counter(x['channel'] for x in streams).most_common(10))
+          for x in streams:
+            if x['channel'].split('.')[0] in 'ChannelOne NTV Match Channel5 Russia1 RussiaK Carousel TNT STS OTR TVCentr'.split():print('TV',x['channel'],x['feed'],urllib.parse.urlsplit(x['url']).hostname)
           PY
