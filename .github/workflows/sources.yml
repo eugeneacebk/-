@@ -1,22 +1,51 @@
-name: Review TV source metadata
+name: Volna extended STS playback test
 on:
+  workflow_dispatch:
   push:
     branches: [volna-3]
     paths: [.github/workflows/sources.yml]
 permissions:
   contents: read
+  actions: read
 jobs:
-  info:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 14
     steps:
-      - run: |
-          curl -fsSL --max-time 60 https://iptv-org.github.io/api/streams.json > feeds.json
-          curl -fsSL --max-time 60 https://iptv-org.github.io/api/channels.json > channels.json
-          python3 - <<'PY'
-          import json,urllib.parse
-          streams=json.load(open('feeds.json'))
-          for x in streams:
-            if (x.get('channel') or '').lower().startswith(('matchtv.','match.','matchru.')):print('TV',x['channel'],x['feed'],urllib.parse.urlsplit(x['url']).hostname)
-          for x in json.load(open('channels.json')):
-            if x['id'] in ['NTV.ru','MatchTV.ru','Match.ru','Moskva24.ru','Mult.ru','KinoTV.ru','Izvestia.ru']:print('TV',x['id'],x.get('alt_names'))
-          PY
+      - name: Fetch signed test build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/17258528280/zip" > file.bin
+          if unzip -Z1 file.bin | grep -Fxq VolnaTV-3.0.apk; then unzip -p file.bin VolnaTV-3.0.apk > VolnaTV-3.0.apk; else mv file.bin VolnaTV-3.0.apk; fi
+      - name: Test channel playback on Android
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$PATH"
+          sudo chmod 666 /dev/kvm
+          export ANDROID_USER_HOME=$HOME/.android
+          export ANDROID_AVD_HOME=$HOME/.android/avd
+          mkdir -p "$ANDROID_AVD_HOME"
+          img='system-images;android-33;default;x86_64'
+          sdkmanager --install emulator platform-tools "$img" > sdk.log || { tail sdk.log; exit 1; }
+          echo no | avdmanager create avd --force -n wave -k "$img" -p "$ANDROID_AVD_HOME/wave.avd"
+          if ! test -f "$ANDROID_AVD_HOME/wave.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/wave.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/wave.ini"
+          fi
+          emulator -avd wave -no-snapshot -no-audio -no-window -no-boot-anim -gpu swiftshader -cores 2 > emulator.log 2>&1 &
+          pid=$!
+          trap 'adb emu kill || true' EXIT
+          for i in {1..100}; do kill -0 "$pid"; if [[ $(timeout 4 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then break; fi; sleep 2; done
+          adb install VolnaTV-3.0.apk
+          adb shell wm size 720x1280
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 1
+          adb logcat -c
+          adb shell am start -W -n tv.volna.live/tv.volna.MainActivity
+          sleep 7
+          for i in {1..12}; do adb shell input keyevent 20; done
+          adb shell input keyevent 23
+          sleep 80
+          adb logcat -d -s Volna | tail -40
+          adb shell pidof tv.volna.live
+          adb logcat -d -s Volna | grep 'FRAME STS'
