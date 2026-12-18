@@ -10,11 +10,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -fsSL --max-time 60 https://iptv-org.github.io/api/streams.json > feeds.json
+          curl --retry 2 -fsSL --max-time 60 https://epg.one/ru.xml.gz > guide.gz
           python3 - <<'PY'
-          import json,urllib.parse,collections
-          streams=[x for x in json.load(open('feeds.json')) if (x.get('channel') or '').endswith('.ru')]
-          print('TV',len(streams),collections.Counter(x['channel'] for x in streams).most_common(10))
-          for x in streams:
-            if x['channel'].split('.')[0] in 'ChannelOne NTV Match Channel5 Russia1 RussiaK Carousel TNT STS OTR TVCentr'.split():print('TV',x['channel'],x['feed'],urllib.parse.urlsplit(x['url']).hostname)
+          import gzip,datetime,xml.etree.ElementTree as ET
+          now=datetime.datetime.now(datetime.timezone.utc)
+          low,high=None,None
+          total=0
+          channels=0
+          for _,e in ET.iterparse(gzip.open("guide.gz")):
+              if e.tag=='channel':
+                  channels+=1
+                  e.clear()
+              if e.tag!='programme':continue
+              start=e.get('start','')
+              if low is None or start<low:low=start
+              if high is None or start>high:high=start
+              total+=1
+              e.clear()
+          print('TV',channels,total,str(now),low,high)
           PY
