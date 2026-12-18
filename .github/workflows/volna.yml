@@ -49,6 +49,16 @@ jobs:
                   fields=[ch,url,item.get('user_agent') or '',item.get('referrer') or '']
                   if all(not any(c in val for c in '\t\r\n') for val in fields):print(*fields,sep='\t',file=out)
           PY
+          if curl -fsSL --retry 2 --max-time 60 https://iptv-org.github.io/api/channels.json -o names.json; then
+            python3 - <<'PY'
+          import json,re
+          with open('app/src/main/assets/names.tsv','w') as f:
+              for row in json.load(open('names.json')):
+                  if row['id'].endswith('.ru'):
+                      ru=next((v for v in (row.get('alt_names') or []) if re.search('[А-Яа-я]',v) and not re.search(r'[\t\r\n]',v)),None)
+                      if ru:print(row['id'],ru,sep='\t',file=f)
+          PY
+          fi
           cat > settings.gradle <<'EOF'
           pluginManagement {
               repositories {
@@ -958,6 +968,18 @@ jobs:
               }
           
               void supplement(Map<String,Channel> map){
+                  try(BufferedReader br=new BufferedReader(new InputStreamReader(getAssets().open("names.tsv"),"UTF-8"))){
+                      String l;
+                      while((l=br.readLine())!=null){
+                          String[] row=l.split("\t");if(row.length<2)continue;
+                          Channel c=map.get(row[0].toLowerCase(Locale.ROOT));
+                          if(c!=null&&c.rank==99){
+                              c.alias=c.name;
+                              c.name=row[1];
+                              for(int i=2;i<9;i++)if(Pattern.compile(TAGS[i]).matcher(c.name.toLowerCase(Locale.ROOT)).find())c.groups[i]=true;
+                          }
+                      }
+                  }catch(IOException ignored){}
                   try(BufferedReader br=new BufferedReader(new InputStreamReader(getAssets().open("extra.tsv"),"UTF-8"))){
                       String l;
                       while((l=br.readLine())!=null){
@@ -979,7 +1001,8 @@ jobs:
                   String host=android.net.Uri.parse(u).getHost();
                   if(host==null)return 50;
                   if(host.equals("edge01.cdn.omxx.net"))return 0;
-                  if(host.endsWith(".ntv.ru")||host.endsWith(".smotrim.ru")||host.endsWith(".1internet.tv")||host.endsWith(".cdnvideo.ru"))return 1;
+                  if(host.endsWith(".ntv.ru")||host.endsWith(".smotrim.ru")||host.endsWith(".cdnvideo.ru"))return 1;
+                  if(host.endsWith(".1internet.tv"))return 8;
                   if(host.startsWith("31.148."))return 20;
                   if(host.endsWith(".televizor-24-tochka.ru"))return 16;
                   if(host.endsWith(".ngenix.net"))return 9;
@@ -1334,9 +1357,7 @@ jobs:
           
                   if(schedule.isEmpty()) {
           
-                      Toast.makeText(
-                          this,guideState,
-                          Toast.LENGTH_LONG).show();
+                      new AlertDialog.Builder(this).setTitle(c.name).setMessage(guideState).setPositiveButton("Ещё",(d,i)->actions()).setNegativeButton("Назад",null).show();
           
                       return;
                   }
@@ -1371,7 +1392,7 @@ jobs:
                           .setItems(
                               labels.toArray(new String[0]),
                               null)
-                          .setNegativeButton("Закрыть",null)
+                          .setNeutralButton("Ещё",(d,i)->actions()).setNegativeButton("Закрыть",null)
                           .create();
           
                   dialog.show();
@@ -1518,7 +1539,7 @@ jobs:
                   routes=new ArrayList<>(current.urls);
                   int good=prefs.getInt("ok."+current.id,0);
                   for(String u:new ArrayList<>(routes))if(good!=0&&u.hashCode()==good){routes.remove(u);routes.add(0,u);break;}
-                  if(routes.size()==1)routes.add(routes.get(0));
+                  if(routes.size()==1&&current.rank!=2)routes.add(routes.get(0));
                   attempt=0;retries=false;play();
               }
               void announce(){
@@ -1607,6 +1628,14 @@ jobs:
                   closeOnFrame=false;notice=why+"   •   ОК — повторить";drawMenu();
                   info(current.name+"   •   "+why+"\nОК — выбрать другой канал");
                   if(!isMenuOpen())openMenu();layoutPanels();
+                  if(current.rank==2&&active&&!isFinishing()&&!visible.isEmpty()&&visible.get(cursor)==current){
+                      new AlertDialog.Builder(this).setTitle("Матч ТВ • Поток недоступен")
+                          .setMessage("Открыть прямой эфир на сайте вещателя? Для просмотра может потребоваться браузер и доступ в вашем регионе.")
+                          .setPositiveButton("Открыть",(d,i)->{
+                              try{startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://matchtv.ru/video/channel/matchtv/977381")));}
+                              catch(Exception ex){Toast.makeText(this,"Браузер не найден",1).show();}
+                          }).setNegativeButton("К списку",null).show();
+                  }
               }
               void move(int direction,boolean tune) {
                   if(visible.isEmpty()) return;
@@ -1884,7 +1913,7 @@ jobs:
           
                   main.post(tick);
           
-                  if(current != null) {
+                  if(current != null && !failed.contains(current.id)) {
           
                       attempt = 0;
                       closeOnFrame = false;
@@ -2041,10 +2070,11 @@ jobs:
           adb shell input keyevent 23
           sleep 20
           adb logcat -d -s Volna | tail -25 | tee -a test.log
-          for i in 1 2 3 4 5 6 7 8 9; do
+          for i in {1..19}; do
+            if [[ "$i" = 3 ]]; then adb shell input keyevent 4; fi
             adb logcat -c
             adb shell input keyevent 166
-            for n in {1..25}; do
+            for n in {1..23}; do
               sleep 1
               if adb logcat -d -s Volna | grep -q 'FRAME '; then sleep 2; break; fi
             done
@@ -2065,3 +2095,5 @@ jobs:
           adb shell pidof tv.volna.live
           adb shell dumpsys power | grep -i 'screen_bright' | head -3 || true
           grep 'FRAME ' test.log
+          grep -q 'PROGRAMS ' test.log
+          adb shell dumpsys window | grep 'mCurrentFocus' || true
