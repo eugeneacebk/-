@@ -10,22 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl --retry 2 -fsSL --max-time 60 https://epg.one/ru.xml.gz > guide.gz
+          curl -fsSL --max-time 60 https://iptv-org.github.io/api/streams.json > feeds.json
+          curl -fsSL --max-time 60 https://iptv-org.github.io/api/channels.json > channels.json
           python3 - <<'PY'
-          import gzip,datetime,xml.etree.ElementTree as ET
-          now=datetime.datetime.now(datetime.timezone.utc)
-          low,high=None,None
-          total=0
-          channels=0
-          for _,e in ET.iterparse(gzip.open("guide.gz")):
-              if e.tag=='channel':
-                  channels+=1
-                  e.clear()
-              if e.tag!='programme':continue
-              start=e.get('start','')
-              if low is None or start<low:low=start
-              if high is None or start>high:high=start
-              total+=1
-              e.clear()
-          print('TV',channels,total,str(now),low,high)
+          import json,urllib.parse
+          streams=json.load(open('feeds.json'))
+          for x in streams:
+            if (x.get('channel') or '').lower().startswith(('matchtv.','match.','matchru.')):print('TV',x['channel'],x['feed'],urllib.parse.urlsplit(x['url']).hostname)
+          for x in json.load(open('channels.json')):
+            if x['id'] in ['NTV.ru','MatchTV.ru','Match.ru','Moskva24.ru','Mult.ru','KinoTV.ru','Izvestia.ru']:print('TV',x['id'],x.get('alt_names'))
           PY
