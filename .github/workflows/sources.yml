@@ -10,16 +10,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -fsSL --max-time 25 https://iptv-org.github.io/iptv/countries/ru.m3u > ru.m3u
-          curl -fsSL --max-time 25 https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_russia.m3u8 >> ru.m3u
+          curl -fsSL --max-time 25 https://raw.githubusercontent.com/smolnp/IPTVru/gh-pages/IPTVstable.m3u8 > stable.m3u
           python3 - <<'PY'
-          import re,urllib.parse
-          enabled=False
-          for line in open('ru.m3u'):
-           if line.startswith('#EXTINF'):
-            enabled=bool(re.search('tvg-id="(ChannelOne|Russia1|Russia24|RussiaK|Rossiya1|Rossiya24|NTV|Channel5|Match|Carousel|OTR|TVCentr|TNT|STS|RENtv|MuzTV|Friday|Zvezda|TV3|Domashniy|Mir|Spas|Moskva24|360|Izvestia|RBC|RusiaKultura)[.]ru',line,re.I))
-            if enabled:print('TV',line.split('tvg-id="')[1].split('"')[0],line.split(',')[-1].strip())
-           if enabled and line.startswith('http'):
-            u=urllib.parse.urlsplit(line.strip())
-            print('URL',u.hostname,u.path[:65])
+          import urllib.parse
+          lines=open('stable.m3u').read().splitlines()
+          print('TV',len(lines))
+          for line in lines[:125]:
+           if line.startswith('#EXTINF'):print('TV',line.split(',')[-1])
+           if line.startswith('http'):print('URL',urllib.parse.urlsplit(line.strip()).hostname)
           PY
