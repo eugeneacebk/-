@@ -45,6 +45,9 @@ jobs:
           sleep 7
           for i in {1..12}; do adb shell input keyevent 20; done
           adb shell input keyevent 23
+          sleep 1
+          if adb logcat -d -s Volna | grep -q 'TRY Spas.ru'; then adb shell input keyevent 166; fi
+          if adb logcat -d -s Volna | grep -q 'TRY Domashniy.ru'; then adb shell input keyevent 167; fi
           sleep 80
           adb logcat -d -s Volna | tail -40
           adb shell pidof tv.volna.live
