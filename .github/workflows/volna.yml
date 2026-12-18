@@ -262,10 +262,10 @@ jobs:
               static final String GUIDE =
                   "https://epg.one/ru.xml.gz";
           
-              static final int MINT = 0xff51e6c3;
-              static final int DARK = 0xff0a182a;
+              static final int MINT = 0xffff802b;
+              static final int DARK = 0xff101015;
               static final int WHITE = 0xfff3f6fa;
-              static final int MUTED = 0xffa4b8cb;
+              static final int MUTED = 0xffabaab6;
           
               static final String[] GROUPS = {
                   "Все каналы",
@@ -499,313 +499,137 @@ jobs:
                   loadCatalog();
               }
           
-              void createInterface() {
-                  root = new FrameLayout(this);
-          
-                  root.setBackgroundColor(Color.BLACK);
-          
-                  setContentView(root);
-          
-                  video = new PlayerView(this);
-                  video.setUseController(false);
-                  video.setKeepScreenOn(true);
-          
-                  root.addView(video,-1,-1);
-          
-                  View touch = new View(this);
-          
-                  touch.setOnClickListener(v -> {
-                      if(isMenuOpen() && current != null) {
-                          closeMenu();
-                      } else {
-                          openMenu();
-                      }
-                  });
-          
-                  root.addView(touch,-1,-1);
-          
-                  status = label("",16,WHITE);
-                  status.setBackgroundColor(0xe00a182a);
-          
-                  status.setPadding(
-                      dp(12),dp(10),dp(12),dp(10));
-          
-                  status.setOnClickListener(v -> openMenu());
-          
-                  root.addView(status,
-                      new FrameLayout.LayoutParams(
-                          -1,-2,Gravity.BOTTOM));
-          
-                  status.setVisibility(View.GONE);
-          
-                  menu = new LinearLayout(this);
-          
-                  menu.setOrientation(LinearLayout.VERTICAL);
-                  menu.setBackgroundColor(0xf30a182a);
-          
-                  menu.setPadding(
-                      dp(8),dp(8),dp(8),dp(8));
-          
-                  root.addView(menu,
-                      new FrameLayout.LayoutParams(
-                          -1,-1,Gravity.BOTTOM | Gravity.LEFT));
-          
-                  root.addOnLayoutChangeListener(
-                      (v,l,t,r,b,ol,ot,or,ob) -> {
-          
-                          boolean landscape = r-l > b-t;
-          
-                          int width = landscape
-                              ? Math.min(dp(490),(r-l)*2/3)
-                              : -1;
-          
-                          int height = landscape
-                              ? -1
-                              : (b-t)*3/4;
-          
-                          FrameLayout.LayoutParams params =
-                              (FrameLayout.LayoutParams)
-                                  menu.getLayoutParams();
-          
-                          if(params.width != width ||
-                             params.height != height) {
-          
-                              params.width = width;
-                              params.height = height;
-          
-                              menu.setLayoutParams(params);
-                          }
-                      });
-          
-                  TextView brand =
-                      label("▶  ВОЛНА ТВ",20,MINT);
-          
-                  brand.setTypeface(
-                      Typeface.DEFAULT,Typeface.BOLD);
-          
-                  add(menu,brand,-1,dp(34),0);
-          
-                  LinearLayout bar = new LinearLayout(this);
-          
-                  add(menu,bar,-1,dp(42),0);
-          
-                  button(bar,"❮",() -> changeCategory(-1));
-          
-                  title = label("Все каналы",17,WHITE);
-          
-                  title.setTypeface(
-                      Typeface.DEFAULT,Typeface.BOLD);
-          
-                  add(bar,title,0,-1,4);
-          
-                  title.setOnClickListener(v -> {
-                      new AlertDialog.Builder(this)
-                          .setTitle("Разделы")
-                          .setItems(GROUPS,(d,i) -> {
-                              changeCategory(i-category);
-                          })
-                          .show();
-                  });
-          
-                  button(bar,"❯",() -> changeCategory(1));
-          
-                  listView = new ListView(this);
-          
-                  listView.setDivider(null);
-                  listView.setSelector(
-                      android.R.color.transparent);
-          
-                  add(menu,listView,-1,0,1);
-          
-                  adapter = new BaseAdapter() {
-          
-                      @Override
-                      public int getCount() {
-                          return visible.size();
-                      }
-          
-                      @Override
-                      public Object getItem(int position) {
-                          return visible.get(position);
-                      }
-          
-                      @Override
-                      public long getItemId(int position) {
-                          return position;
-                      }
-          
-                      @Override
-                      public View getView(
-                          int position,
-                          View old,
-                          ViewGroup parent) {
-          
-                          Channel c = visible.get(position);
-          
-                          boolean selected =
-                              position == cursor;
-          
+              TextView clock,hero,line,next,detail;
+              LinearLayout card;
+              FrameLayout stage;
+              ImageView badge;
+              String search="";
+              boolean wide;
+              GradientDrawable rounded(int color,int r){
+                  GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(r));return d;
+              }
+              void left(TextView t){
+                  t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                  t.setSingleLine();t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+              }
+              void createInterface(){
+                  root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);setContentView(root);
+                  stage=new FrameLayout(this);stage.setBackgroundColor(0xff17171d);root.addView(stage,-1,-1);
+                  video=new PlayerView(this);video.setUseController(false);video.setKeepScreenOn(true);
+                  stage.addView(video,-1,-1);
+                  View click=new View(this);
+                  click.setOnClickListener(v->{if(isMenuOpen()&&current!=null)closeMenu();else openMenu();});
+                  stage.addView(click,-1,-1);
+                  status=label("",16,WHITE);status.setPadding(dp(18),dp(11),dp(18),dp(11));
+                  status.setBackground(rounded(0xeb17171e,14));status.setVisibility(8);
+                  status.setOnClickListener(v->openMenu());
+                  FrameLayout.LayoutParams osd=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+                  osd.bottomMargin=dp(24);root.addView(status,osd);
+                  menu=new LinearLayout(this);menu.setOrientation(1);menu.setBackgroundColor(DARK);
+                  menu.setPadding(dp(12),dp(6),dp(12),dp(8));
+                  root.addView(menu,new FrameLayout.LayoutParams(-1,-1,Gravity.START|Gravity.BOTTOM));
+                  LinearLayout brand=new LinearLayout(this);add(menu,brand,-1,dp(36),0);
+                  TextView logo=label("ВОЛНА  /  ТВ",17,MINT);left(logo);logo.setTypeface(Typeface.DEFAULT,1);logo.setLetterSpacing(.08f);
+                  add(brand,logo,0,-1,2);
+                  button(brand,"Поиск",this::searchDialog);
+                  clock=label("",14,WHITE);add(brand,clock,dp(58),-1,0);
+                  LinearLayout bar=new LinearLayout(this);bar.setBackground(rounded(0xff25252d,12));add(menu,bar,-1,dp(42),0);
+                  button(bar,"❮",()->changeCategory(-1));
+                  title=label("",16,WHITE);title.setTypeface(Typeface.DEFAULT,1);title.setSingleLine();add(bar,title,0,-1,5);
+                  title.setOnClickListener(v->chooseGroup());button(bar,"❯",()->changeCategory(1));
+                  listView=new ListView(this);listView.setDivider(null);listView.setSelector(android.R.color.transparent);
+                  listView.setPadding(0,dp(6),0,dp(4));add(menu,listView,-1,0,1);
+                  adapter=new BaseAdapter(){
+                      public int getCount(){return visible.size();}
+                      public Object getItem(int i){return visible.get(i);}
+                      public long getItemId(int i){return i;}
+                      public View getView(int i,View old,ViewGroup parent){
+                          Channel c=visible.get(i);boolean sel=cursor==i;
                           LinearLayout row;
-          
-                          if(old == null) {
-          
-                              row = new LinearLayout(
-                                  MainActivity.this);
-          
-                              row.setGravity(
-                                  Gravity.CENTER_VERTICAL);
-          
-                              row.setPadding(
-                                  dp(7),dp(3),dp(6),dp(3));
-          
-                              ImageView icon =
-                                  new ImageView(
-                                      MainActivity.this);
-          
-                              icon.setScaleType(
-                                  ImageView.ScaleType.FIT_CENTER);
-          
-                              add(row,icon,dp(52),dp(44),0);
-          
-                              LinearLayout column =
-                                  new LinearLayout(
-                                      MainActivity.this);
-          
-                              column.setOrientation(
-                                  LinearLayout.VERTICAL);
-          
-                              add(row,column,0,-2,1);
-          
-                              for(int j=0;j<2;j++) {
-                                  TextView text =
-                                      label("",j==0?16:13,WHITE);
-          
-                                  text.setSingleLine(true);
-          
-                                  text.setEllipsize(
-                                      android.text.TextUtils
-                                          .TruncateAt.END);
-          
-                                  text.setGravity(
-                                      Gravity.LEFT |
-                                      Gravity.CENTER_VERTICAL);
-          
-                                  add(column,text,-1,dp(25),0);
-                              }
-          
-                          } else {
-                              row = (LinearLayout)old;
-                          }
-          
-                          ImageView icon =
-                              (ImageView)row.getChildAt(0);
-          
-                          Glide.with(MainActivity.this)
-                              .load(c.logo)
-                              .placeholder(R.drawable.logo)
-                              .error(R.drawable.logo)
-                              .fitCenter()
-                              .into(icon);
-          
-                          LinearLayout column =
-                              (LinearLayout)row.getChildAt(1);
-          
-                          TextView name =
-                              (TextView)column.getChildAt(0);
-          
-                          TextView program =
-                              (TextView)column.getChildAt(1);
-          
-                          name.setText(
-                              (favorites.contains(c.id)
-                                  ? "★ " : "") + c.name);
-          
-                          Show show = c.now();
-          
-                          program.setText(
-                              show == null
-                                  ? guideState
-                                  : time(show.start) +
-                                    "  " + show.title);
-          
-                          name.setTextColor(
-                              selected ? DARK : WHITE);
-          
-                          program.setTextColor(
-                              selected ? 0xff153d42 : MUTED);
-          
-                          GradientDrawable bg =
-                              new GradientDrawable();
-          
-                          bg.setColor(
-                              selected ? MINT :
-                              position % 2 == 0
-                                  ? 0xff11243a : DARK);
-          
-                          bg.setCornerRadius(dp(10));
-          
-                          row.setBackground(bg);
-          
-                          return row;
+                          if(old==null){
+                              row=new LinearLayout(MainActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);
+                              row.setPadding(dp(5),dp(5),dp(6),dp(5));
+                              add(row,label("",11,MUTED),dp(36),-1,0);
+                              ImageView icon=new ImageView(MainActivity.this);
+                              icon.setPadding(dp(3),dp(4),dp(3),dp(4));icon.setBackground(rounded(0xff282830,9));add(row,icon,dp(45),dp(40),0);
+                              LinearLayout col=new LinearLayout(MainActivity.this);col.setOrientation(1);add(row,col,0,-2,1);
+                              for(int j=0;j<2;j++){TextView t=label("",j==0?16:12,WHITE);left(t);add(col,t,-1,dp(j==0?23:20),0);}
+                              add(row,label("",12,MINT),dp(29),dp(38),0);
+                          }else row=(LinearLayout)old;
+                          TextView num=(TextView)row.getChildAt(0);num.setText(""+(i+1));num.setTextColor(sel?DARK:MUTED);
+                          ImageView img=(ImageView)row.getChildAt(1);
+                          Glide.with(MainActivity.this).load(c.logo).placeholder(R.drawable.logo).error(R.drawable.logo).fitCenter().into(img);
+                          LinearLayout col=(LinearLayout)row.getChildAt(2);
+                          TextView name=(TextView)col.getChildAt(0),pr=(TextView)col.getChildAt(1);
+                          name.setText((favorites.contains(c.id)?"★  ":"")+c.name);name.setTypeface(Typeface.DEFAULT,sel?1:0);
+                          Show s=c.now();
+                          pr.setText(failed.contains(c.id)?"Не открылся • ОК — повторить":s==null?guideState:time(s.start)+"   "+s.title);
+                          name.setTextColor(sel?DARK:WHITE);pr.setTextColor(sel?0xff3d2517:MUTED);
+                          TextView flag=(TextView)row.getChildAt(3);flag.setTextColor(sel?DARK:MINT);
+                          flag.setText(c==current&&hasFrame?"▶":played.contains(c.id)?"✓":failed.contains(c.id)?"!":c.urls.size()>1?"×"+c.urls.size():"");
+                          row.setBackground(rounded(sel?MINT:c==current?0xff31251e:DARK,11));return row;
                       }
                   };
-          
                   listView.setAdapter(adapter);
-          
-                  listView.setOnItemClickListener(
-                      (parent,view,position,id) -> {
-          
-                          cursor = position;
-                          watch(visible.get(position));
-                      });
-          
-                  listView.setOnItemLongClickListener(
-                      (parent,view,position,id) -> {
-          
-                          cursor = position;
-          
-                          drawMenu();
-                          showGuide();
-          
-                          return true;
-                      });
-          
-                  footer = label(
-                      "Загрузка каналов…",13,MUTED);
-          
-                  footer.setMaxLines(2);
-          
-                  add(menu,footer,-1,dp(38),0);
-          
-                  LinearLayout tools =
-                      new LinearLayout(this);
-          
-                  add(menu,tools,-1,dp(44),0);
-          
-                  button(tools,"Программа",this::showGuide);
-                  button(tools,"★",this::toggleFavorite);
-                  button(tools,"Источник",this::settings);
+                  listView.setOnItemClickListener((p,v,i,id)->{cursor=i;watch(visible.get(i));});
+                  listView.setOnItemLongClickListener((p,v,i,id)->{cursor=i;drawMenu();showGuide();return true;});
+                  footer=label("",12,MUTED);footer.setMaxLines(2);add(menu,footer,-1,dp(33),0);
+                  LinearLayout tools=new LinearLayout(this);tools.setBackground(rounded(0xff212127,11));add(menu,tools,-1,dp(43),0);
+                  button(tools,"ТВ-гид",this::showGuide);button(tools,"★",this::toggleFavorite);button(tools,"Разделы",this::chooseGroup);button(tools,"Ещё",this::actions);
+                  card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(18),dp(15),dp(18),dp(15));
+                  card.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff36231b,0xff16161c,0xff101015}));
+                  root.addView(card,new FrameLayout.LayoutParams(-1,-1));
+                  card.setGravity(Gravity.CENTER_VERTICAL);
+                  badge=new ImageView(this);badge.setScaleType(ImageView.ScaleType.FIT_START);add(card,badge,-1,dp(58),0);
+                  line=label("",13,MINT);left(line);add(card,line,-1,dp(34),0);
+                  hero=label("",24,WHITE);hero.setTypeface(Typeface.DEFAULT,1);hero.setGravity(19);hero.setMaxLines(2);add(card,hero,-1,-2,0);
+                  detail=label("",14,0xffdedce1);detail.setGravity(19);detail.setMaxLines(3);add(card,detail,-1,-2,0);
+                  next=label("",13,MUTED);left(next);add(card,next,-1,dp(35),0);
+                  card.setOnClickListener(v->{if(!visible.isEmpty())watch(visible.get(cursor));});
+                  root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot)layoutPanels();});
+                  drawMenu();
               }
-          
-              void drawMenu() {
-                  title.setText(
-                      GROUPS[category]+"  ·  "+visible.size());
-          
+              void layoutPanels(){
+                  int w=root.getWidth(),h=root.getHeight();if(w<1||h<1)return;
+                  wide=w>h;
+                  boolean opened=isMenuOpen(),watching=current!=null&&hasFrame&&opened;
+                  int mw=wide?Math.min(dp(445),(int)(w*.48)) : w;
+                  if(wide)mw=Math.min(w,Math.max(dp(310),mw));
+                  int mh=wide||!watching?h:h*7/10;
+                  FrameLayout.LayoutParams mm=new FrameLayout.LayoutParams(mw,mh,Gravity.START|Gravity.BOTTOM);menu.setLayoutParams(mm);
+                  FrameLayout.LayoutParams box=new FrameLayout.LayoutParams(opened&&wide?w-mw:w,watching&&!wide?h-mh:h,Gravity.TOP|Gravity.END);
+                  stage.setLayoutParams(box);
+                  card.setVisibility(wide&&opened&&!watching?0:8);
+                  card.setLayoutParams(new FrameLayout.LayoutParams(w-mw,h,Gravity.END));
+                  status.setVisibility(opened?8:status.getVisibility());
+              }
+              void chooseGroup(){
+                  closeOnFrame=false;
+                  new AlertDialog.Builder(this).setTitle("Разделы").setItems(GROUPS,(d,i)->changeCategory(i-category)).show();
+              }
+              void searchDialog(){
+                  closeOnFrame=false;EditText e=new EditText(this);e.setHint("Канал или передача");e.setSingleLine();e.setText(search);
+                  new AlertDialog.Builder(this).setTitle("Поиск по всему эфиру").setView(e)
+                  .setPositiveButton("Найти",(d,i)->{category=0;search=e.getText().toString().trim();filter();})
+                  .setNeutralButton("Очистить",(d,i)->{search="";filter();}).setNegativeButton("Назад",null).show();
+              }
+              void drawMenu(){
+                  clock.setText(time(System.currentTimeMillis()));
+                  title.setText((search.isEmpty()?GROUPS[category]:"Поиск")+"   ·   "+visible.size());
                   adapter.notifyDataSetChanged();
-          
-                  if(!notice.isEmpty()) {
-                      footer.setText(notice);
-                  } else if(visible.isEmpty()) {
-                      footer.setText(
-                          loading
-                              ? "Загрузка…"
-                              : "В разделе пока нет каналов");
-                  } else {
-                      footer.setText(
-                          "OK — эфир   •   Удерживай OK — программа");
+                  footer.setText(!notice.isEmpty()?notice:visible.isEmpty()?"Здесь пока нет каналов":"← →  Разделы     ОК  Эфир     Долгое ОК  Программа");
+                  if(card==null)return;
+                  if(visible.isEmpty()){
+                      badge.setImageResource(R.drawable.logo);line.setText("ВОЛНА ТВ");hero.setText(loading?"Обновляем эфир":"Здесь пока пусто");detail.setText("");next.setText("");return;
                   }
+                  Channel c=visible.get(cursor);Show s=c.now();
+                  Glide.with(this).load(c.logo).error(R.drawable.logo).fitCenter().into(badge);
+                  line.setText(s==null?"ПРЯМОЙ ЭФИР":c.name+"    "+time(s.start)+" – "+time(s.end));
+                  hero.setText(s==null?c.name:s.title);
+                  detail.setText(s==null?guideState:s.desc);
+                  next.setText(c.urls.size()>1?"Источников • "+c.urls.size():"ОК   ▶   Смотреть");
+                  for(Show n:c.shows)if(n.start>System.currentTimeMillis()){next.setText("Далее   "+time(n.start)+"   "+n.title);break;}
               }
-          
               boolean isMenuOpen() {
                   return menu.getVisibility() == View.VISIBLE;
               }
@@ -813,7 +637,7 @@ jobs:
               void openMenu() {
                   closeOnFrame = false;
           
-                  menu.setVisibility(View.VISIBLE);
+                  menu.setVisibility(View.VISIBLE);layoutPanels();
           
                   if(current != null &&
                      !visible.contains(current)) {
@@ -826,7 +650,7 @@ jobs:
               void closeMenu() {
                   closeOnFrame = false;
           
-                  menu.setVisibility(View.GONE);
+                  menu.setVisibility(View.GONE);layoutPanels();
           
                   if(current != null) {
                       if(!visible.contains(current)) {
@@ -844,6 +668,7 @@ jobs:
           
                   for(Channel c : all) {
           
+                      if(!search.isEmpty()&&!normalize(c.name+" "+(c.now()==null?"":c.now().title)).contains(normalize(search)))continue;
                       if(category == 0 ||
                          (category == 9 &&
                           favorites.contains(c.id)) ||
@@ -864,6 +689,7 @@ jobs:
               }
           
               void changeCategory(int direction) {
+                  search="";
                   closeOnFrame = false;
           
                   category =
@@ -1377,7 +1203,7 @@ jobs:
                           main.post(() -> {
           
                               if(generation != revision) return;
-          
+                              android.util.Log.i("Volna","PROGRAMS "+table.size());
                               for(Channel c : data) {
           
                                   if(table.containsKey(c)) {
@@ -1583,10 +1409,11 @@ jobs:
                   main.removeCallbacks(hideStatus);
           
                   status.setText(value);
-                  status.setVisibility(View.VISIBLE);
+                  status.setVisibility(isMenuOpen()?View.GONE:View.VISIBLE);
               }
           
               void releasePlayer() {
+                  hasFrame=false;
                   token++;
           
                   if(player != null) {
@@ -1646,7 +1473,7 @@ jobs:
                           if(token!=g)return;
                           hasFrame=true;notice="";failed.remove(id);played.add(id);
                           android.util.Log.i("Volna","FRAME "+id+" source="+(attempt+1));
-                          if(closeOnFrame)menu.setVisibility(View.GONE);
+                          if(closeOnFrame)menu.setVisibility(View.GONE);layoutPanels();
                           closeOnFrame=false;
                           prefs.edit().putString("last",id).putInt("ok."+id,u.hashCode()).apply();
                           drawMenu();announce();
@@ -1700,7 +1527,7 @@ jobs:
                   failed.add(current.id);played.remove(current.id);
                   closeOnFrame=false;notice=why+"   •   ОК — повторить";drawMenu();
                   info(current.name+"   •   "+why+"\nОК — выбрать другой канал");
-                  if(!isMenuOpen())openMenu();
+                  if(!isMenuOpen())openMenu();layoutPanels();
               }
               void move(int direction,boolean tune) {
                   if(visible.isEmpty()) return;
@@ -1718,6 +1545,16 @@ jobs:
                   }
               }
           
+              void chooseStream(){
+                  Channel c=isMenuOpen()?(visible.isEmpty()?null:visible.get(cursor)):current;
+                  if(c==null)return;
+                  String[] names=new String[c.urls.size()];
+                  for(int i=0;i<names.length;i++)names[i]="Поток "+(i+1)+"   •   "+android.net.Uri.parse(c.urls.get(i)).getHost();
+                  new AlertDialog.Builder(this).setTitle(c.name).setItems(names,(d,i)->{
+                      current=c;closeOnFrame=isMenuOpen();
+                      routes=new ArrayList<>(c.urls);Collections.rotate(routes,-i);attempt=0;retries=false;play();
+                  }).show();
+              }
               void actions() {
                   closeOnFrame = false;
           
@@ -1730,6 +1567,9 @@ jobs:
                           "Добавить или убрать из избранного",
                           "Источники каналов",
                           "Обновить список",
+                          "Поиск",
+                          prefs.getBoolean("lite",false)?"Качество • до 720p (включить авто)":"Качество • авто (ограничить до 720p)",
+                          "Выбрать поток канала",
                           "Выйти"
           
                       },(dialog,index) -> {
@@ -1757,7 +1597,10 @@ jobs:
                                   loadCatalog();
                                   break;
           
-                              case 5:
+                              case 5: if(!isMenuOpen())openMenu();searchDialog();break;
+                              case 6: prefs.edit().putBoolean("lite",!prefs.getBoolean("lite",false)).apply();if(current!=null)startStreams();break;
+                              case 7: chooseStream();break;
+                              case 8:
                                   finish();
                                   break;
                           }
@@ -1793,6 +1636,8 @@ jobs:
                   boolean down =
                       event.getAction() == KeyEvent.ACTION_DOWN;
           
+                  if(key==KeyEvent.KEYCODE_SEARCH){if(down&&event.getRepeatCount()==0){if(!isMenuOpen())openMenu();searchDialog();}return true;}
+                  
                   if(isOK(key)) {
           
                       if(down && event.getRepeatCount()==0) {
@@ -1919,6 +1764,7 @@ jobs:
               @Override
               public void onBackPressed() {
           
+                  if(isMenuOpen()&&!search.isEmpty()){search="";filter();return;}
                   if(isMenuOpen() && current != null) {
           
                       closeMenu();
@@ -2108,10 +1954,24 @@ jobs:
           adb shell settings put system user_rotation 1
           adb logcat -c
           adb shell am start -W -n tv.volna.live/tv.volna.MainActivity
-          sleep 6
+          sleep 5
+          adb shell wm density 230
+          sleep 2
+          adb shell uiautomator dump /sdcard/menu.xml >/dev/null || true
+          adb shell cat /sdcard/menu.xml | grep -o 'text="[^"]*"' | head -35 || true
           adb shell input keyevent 23
           sleep 17
-          for i in 1 2 3 4; do adb shell input keyevent 166; sleep 13; done
+          for i in 1 2 3 4 5 6 7 8; do adb shell input keyevent 166; sleep 11; done
+          adb shell input keyevent 21
+          sleep 1
+          adb shell input keyevent 22
+          sleep 1
+          adb shell uiautomator dump /sdcard/end.xml >/dev/null || true
+          adb shell cat /sdcard/end.xml | grep -o 'text="[^"]*"' | head -35 || true
+          adb shell settings put system user_rotation 0
+          sleep 2
+          adb shell input keyevent 4
+          sleep 1
           adb logcat -d -s Volna | tail -50
           adb logcat -d -b crash | tail -25
           adb shell pidof tv.volna.live
